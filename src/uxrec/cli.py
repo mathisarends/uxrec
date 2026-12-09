@@ -16,6 +16,8 @@ from uxrec import __version__, control
 from uxrec.capture import CaptureError, list_devices
 from uxrec.chrome import ChromeError, find_chrome
 from uxrec.config import ConfigError, build_config
+from uxrec.post.media import MediaError
+from uxrec.post.transcript import TranscriptionError
 from uxrec.recorder import new_session_meta
 from uxrec.session import (
     SessionError,
@@ -28,6 +30,9 @@ from uxrec.session import (
     read_json,
     write_json,
 )
+
+# Named here so that --help does not need to import the speech-to-text stack.
+PROVIDERS = ("openai", "elevenlabs")
 
 
 class CliError(Exception):
@@ -244,6 +249,40 @@ def _devices(arguments: argparse.Namespace) -> int:
     return 0
 
 
+# --- process --------------------------------------------------------------------------
+
+
+def _process(arguments: argparse.Namespace) -> int:
+    from uxrec.post.process import process_session
+    from uxrec.post.vocalbin_stt import open_transcriber
+
+    paths = find_session(arguments.sessions_dir, arguments.session)
+    if read_json(paths.meta).get("status") in ("starting", "recording"):
+        raise CliError(f"{paths.id} is still recording; stop it first")
+
+    async def run() -> Any:
+        if arguments.no_transcript:
+            return await process_session(paths, ffmpeg=arguments.ffmpeg)
+        if paths.transcript.is_file() and not arguments.retranscribe:
+            _say("Reusing transcript.json (pass --retranscribe to replace it).")
+            return await process_session(paths, ffmpeg=arguments.ffmpeg)
+        async with open_transcriber(
+            arguments.provider, model=arguments.model, language=arguments.language
+        ) as transcriber:
+            return await process_session(
+                paths, transcriber=transcriber, language=arguments.language, ffmpeg=arguments.ffmpeg
+            )
+
+    result = asyncio.run(run())
+    if result.sync["method"] == "marker":
+        _say(f"Sync: video time = t {result.sync['offset_ms']:+d} ms")
+    else:
+        _say("Sync: no marker found in the video; video times are not aligned.")
+    _say(f"Transcript: {result.words} words" if result.words else "Transcript: none")
+    _say(f"Steps: {result.steps}\n  {paths.steps}")
+    return 0
+
+
 # --- Parser ---------------------------------------------------------------------------
 
 
@@ -316,6 +355,25 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--yes", "-y", action="store_true", help="do not ask")
     delete.set_defaults(run=_delete)
 
+    process = commands.add_parser(
+        "process",
+        help="add sync offset, transcript and steps to a session",
+        description="Post-process a session folder. Needs ffmpeg, and for the transcript "
+        "the provider's API key in the environment.",
+    )
+    process.add_argument("session", help="session id, unique part of it, 'latest' or a path")
+    process.add_argument(
+        "--provider", choices=PROVIDERS, default="openai", help="speech-to-text provider"
+    )
+    process.add_argument("--model", help="speech-to-text model (default: the provider's)")
+    process.add_argument("--language", help="spoken language as ISO 639-1 code, e.g. de")
+    process.add_argument("--no-transcript", action="store_true", help="skip speech-to-text")
+    process.add_argument(
+        "--retranscribe", action="store_true", help="replace an existing transcript.json"
+    )
+    process.add_argument("--ffmpeg", default="ffmpeg")
+    process.set_defaults(run=_process)
+
     devices = commands.add_parser("devices", help="list microphones and cameras")
     devices.add_argument("--ffmpeg", default="ffmpeg")
     devices.set_defaults(run=_devices)
@@ -326,13 +384,24 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_REPORTED_ERRORS = (
+    CliError,
+    ConfigError,
+    SessionError,
+    ChromeError,
+    CaptureError,
+    MediaError,
+    TranscriptionError,
+)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     arguments.sessions_dir = arguments.sessions_dir.resolve()
     run: Callable[[argparse.Namespace], int] = arguments.run
     try:
         return run(arguments)
-    except (CliError, ConfigError, SessionError, ChromeError, CaptureError) as error:
+    except _REPORTED_ERRORS as error:
         print(f"uxrec: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
