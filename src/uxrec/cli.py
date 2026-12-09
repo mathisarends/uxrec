@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -130,6 +131,8 @@ def _start(arguments: argparse.Namespace) -> int:
             f"  log: {paths.recorder_log}"
         )
     _say(f"Recording {paths.id}\n  {paths.root}\nStop with: uxrec stop")
+    if meta["config"]["sync_marker"] and (meta.get("sync") or {}).get("marker_t") is None:
+        _say("Warning: the sync marker could not be shown; video times will not be aligned.")
     return 0
 
 
@@ -283,6 +286,42 @@ def _process(arguments: argparse.Namespace) -> int:
     return 0
 
 
+# --- check ----------------------------------------------------------------------------
+
+
+def _check(arguments: argparse.Namespace) -> int:
+    from uxrec.check import CheckError, run_sync_check
+
+    if _recover_if_dead(arguments.sessions_dir) is not None:
+        raise CliError("a session is recording; the check would show up in it")
+
+    workdir = Path(tempfile.mkdtemp(prefix="uxrec-check-"))
+    _say("Chrome opens for a few seconds and the display is recorded without audio.")
+    try:
+        result, paths = asyncio.run(
+            run_sync_check(
+                workdir, fps=arguments.fps, ffmpeg=arguments.ffmpeg, chrome=arguments.chrome
+            )
+        )
+    except CheckError as error:
+        raise CliError(str(error)) from error
+    finally:
+        if not arguments.keep:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    _say(f"Capture: {result.measured_fps} fps measured, {result.fps} requested")
+    _say(f"Offset:  video time = t {result.offset_ms:+d} ms")
+    _say(
+        f"Click:   t = {result.click_t} ms, expected at {result.expected_video_ms} ms of video, "
+        f"visible at {result.observed_video_ms} ms"
+    )
+    verdict = "within" if result.ok else "MORE THAN"
+    _say(f"Error:   {result.error_ms:+d} ms, {verdict} one frame ({result.frame_ms:.1f} ms)")
+    if arguments.keep:
+        _say(f"Kept: {paths.root}")
+    return 0 if result.ok else 1
+
+
 # --- Parser ---------------------------------------------------------------------------
 
 
@@ -373,6 +412,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     process.add_argument("--ffmpeg", default="ffmpeg")
     process.set_defaults(run=_process)
+
+    check = commands.add_parser(
+        "check",
+        help="verify on this machine that events and video line up",
+        description="Record a scripted click and compare its event time with the video frame "
+        "that shows it. They must agree within one frame.",
+    )
+    check.add_argument("--fps", type=int, default=30)
+    check.add_argument("--ffmpeg", default="ffmpeg")
+    check.add_argument("--chrome", help="path of the Chrome executable")
+    check.add_argument("--keep", action="store_true", help="keep the recorded check session")
+    check.set_defaults(run=_check)
 
     devices = commands.add_parser("devices", help="list microphones and cameras")
     devices.add_argument("--ffmpeg", default="ffmpeg")
