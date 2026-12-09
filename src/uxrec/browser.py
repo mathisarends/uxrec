@@ -34,23 +34,31 @@ _MAX_PENDING_SCREENSHOTS = 3
 _SCREENSHOT_TIMEOUT_S = 5.0
 _LOAD_TIMEOUT_S = 5.0
 _OFFSET_TIMEOUT_S = 0.5
+_SYNC_MARKER_TIMEOUT_S = 5.0
 
-# Evaluated in the first tab before the first task: a short full-viewport flash.
-# Its frame in the video gives the offset between session time and video time.
-_SYNC_MARKER_JS = f"""
-(async () => {{
-  const overlay = document.createElement('div');
-  overlay.style.cssText =
-    'position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:{SYNC_MARKER_COLOR}';
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  document.documentElement.appendChild(overlay);
-  const shown = performance.timeOrigin + performance.now();
-  await new Promise((resolve) => setTimeout(resolve, {SYNC_MARKER_HOLD_MS}));
-  overlay.remove();
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  return shown;
+# The sync marker: a short full-viewport flash before the first task. Its frame
+# in the video gives the offset between session time and video time.
+#
+# The flash is the page's reaction to a mouse press the recorder sends, stamped
+# with the time of that press. It therefore takes the same way to the screen as
+# the visible effect of a participant's click, and the offset holds for both.
+_ARM_SYNC_MARKER_JS = f"""
+(() => {{
+  globalThis.__uxrecSyncMarker = new Promise((resolve) => {{
+    addEventListener('mousedown', (event) => {{
+      const overlay = document.createElement('div');
+      overlay.style.cssText =
+        'position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:{SYNC_MARKER_COLOR}';
+      document.documentElement.appendChild(overlay);
+      setTimeout(() => {{
+        overlay.remove();
+        resolve(performance.timeOrigin + event.timeStamp);
+      }}, {SYNC_MARKER_HOLD_MS});
+    }}, {{ once: true, capture: true }});
+  }});
 }})()
 """
+_AWAIT_SYNC_MARKER_JS = "globalThis.__uxrecSyncMarker"
 
 
 class BrowserError(Exception):
@@ -126,6 +134,7 @@ class BrowserRecorder:
         self._stream = None
         self._pump: asyncio.Task[None] | None = None
         self._page_attached = asyncio.Event()
+        self._muted_tab: _Tab | None = None
         self.closed = asyncio.Event()
         """Set when the connection to Chrome ends, for whatever reason."""
 
@@ -185,12 +194,26 @@ class BrowserRecorder:
             raise BrowserError(f"could not open {url}: {result.error_text}")
 
     async def flash_sync_marker(self, tab: str) -> int:
-        """Flash the sync marker and return the session time at which it appeared."""
+        """Flash the sync marker and return the session time at which it was triggered."""
         page = self._page_of(tab)
-        await page.session.page.bring_to_front()
-        result = await page.session.runtime.evaluate(
-            expression=_SYNC_MARKER_JS, await_promise=True, return_by_value=True
-        )
+        session = page.session
+        # The press that triggers the flash is the recorder's, not the participant's.
+        self._muted_tab = page.tab
+        try:
+            async with asyncio.timeout(_SYNC_MARKER_TIMEOUT_S):
+                await session.page.bring_to_front()
+                await session.runtime.evaluate(expression=_ARM_SYNC_MARKER_JS)
+                for kind in ("mousePressed", "mouseReleased"):
+                    await session.input.dispatch_mouse_event(
+                        type=kind, x=10, y=10, button="left", click_count=1
+                    )
+                result = await session.runtime.evaluate(
+                    expression=_AWAIT_SYNC_MARKER_JS, await_promise=True, return_by_value=True
+                )
+        except (CDPError, TimeoutError) as error:
+            raise BrowserError(f"the sync marker could not be shown: {error}") from error
+        finally:
+            self._muted_tab = None
         if result.exception_details is not None or result.result.value is None:
             raise BrowserError("the sync marker could not be shown")
         t = self._clock.from_epoch_ms(float(result.result.value))
@@ -393,7 +416,7 @@ class BrowserRecorder:
     # --- Page events ----------------------------------------------------------------
 
     async def _on_binding(self, target: _Target, params: dict[str, Any]) -> None:
-        if params.get("name") != BINDING_NAME:
+        if params.get("name") != BINDING_NAME or target.tab is self._muted_tab:
             return
         payload: dict[str, Any] = json.loads(params["payload"])
         event_type = payload.pop("type")

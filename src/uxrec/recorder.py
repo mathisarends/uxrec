@@ -18,7 +18,7 @@ from typing import Any
 from cdpify import CdpClient, CDPError
 
 from uxrec import __version__
-from uxrec.browser import BrowserRecorder
+from uxrec.browser import BrowserError, BrowserRecorder
 from uxrec.capture import (
     Capture,
     CaptureError,
@@ -39,6 +39,7 @@ from uxrec.session import (
     utc_now_iso,
     write_json,
 )
+from uxrec.window import bring_to_front
 
 logger = logging.getLogger(__name__)
 
@@ -141,11 +142,24 @@ class Recorder:
         await self.browser.start()
         tab = await self.browser.wait_for_page()
 
+        if not config.headless and not await asyncio.to_thread(bring_to_front, self.chrome.pid):
+            logger.warning("Chrome could not be brought to the front; it may be hidden")
         if config.sync_marker:
-            marker_t = await self.browser.flash_sync_marker(tab)
-            update_meta(self.paths, sync={"marker_t": marker_t})
+            await self._flash_sync_marker(tab)
         await self.browser.navigate(tab, config.start_url or _NEW_TAB)
         logger.info("recording %s", self.paths.id)
+
+    async def _flash_sync_marker(self, tab: str) -> None:
+        assert self.browser is not None
+        try:
+            marker_t = await self.browser.flash_sync_marker(tab)
+        except BrowserError as error:
+            # A session without the marker is still a session; its video times
+            # just cannot be aligned.
+            logger.warning("%s", error)
+            update_meta(self.paths, sync={"marker_t": None, "error": str(error)})
+        else:
+            update_meta(self.paths, sync={"marker_t": marker_t})
 
     async def _start_capture(self) -> dict[str, Any]:
         """Start ffmpeg and fix ``t = 0`` at the moment it is started."""

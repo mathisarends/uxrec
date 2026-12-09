@@ -217,3 +217,14 @@ async def test_sync_marker_is_an_event_on_the_session_clock(recording):
     (marker,) = recording.events("sync_marker")
     assert marker["t"] == t
     assert 0 <= t <= recording.recorder._clock.now()
+
+
+async def test_the_press_that_triggers_the_sync_marker_is_not_recorded(recording):
+    await recording.recorder.flash_sync_marker(recording.tab)
+    await recording.open("form.html")
+    await recording.click(150, 130)
+    await recording.wait_for("click")
+
+    # Only the participant's click, and the marker left no overlay behind.
+    assert len(recording.events("click")) == 1
+    assert await recording.evaluate("document.querySelectorAll('div[style*=fixed]').length") == 0
