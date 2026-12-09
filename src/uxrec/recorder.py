@@ -123,7 +123,6 @@ class Recorder:
 
         update_meta(
             self.paths,
-            status="recording",
             started_at=utc_now_iso(),
             clock={"wall_ms": self.clock.wall_ms},
             versions={"chrome": chrome_version},
@@ -147,6 +146,8 @@ class Recorder:
         if config.sync_marker:
             await self._flash_sync_marker(tab)
         await self.browser.navigate(tab, config.start_url or _NEW_TAB)
+        # Only now: `uxrec start` returns on this and reports how the start went.
+        update_meta(self.paths, status="recording")
         logger.info("recording %s", self.paths.id)
 
     async def _flash_sync_marker(self, tab: str) -> None:
