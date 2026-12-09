@@ -91,7 +91,6 @@ class Event(TypedDict):
     # Navigation and tabs
     same_document: NotRequired[bool]
     initiator: NotRequired[str]
-    opener: NotRequired[str]
 
 
 class NetworkRecord(TypedDict):
