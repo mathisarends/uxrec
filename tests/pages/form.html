@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>uxrec test form</title>
+    <style>
+      body { margin: 0; font: 16px sans-serif; }
+      #continue { position: absolute; left: 100px; top: 100px; width: 200px; height: 60px; }
+      #fields { position: absolute; left: 100px; top: 200px; }
+      #frame { position: absolute; left: 400px; top: 300px; width: 300px; height: 200px; border: 5px solid #333; }
+      #spacer { height: 3000px; }
+    </style>
+  </head>
+  <body>
+    <button id="continue"><span>Continue</span></button>
+    <form id="fields" onsubmit="event.preventDefault()">
+      <input id="email" name="email" placeholder="Email" />
+      <input id="password" name="password" type="password" />
+      <div data-uxrec-mask><input id="iban" name="iban" aria-label="IBAN" /></div>
+      <select id="plan" name="plan">
+        <option value="basic">Basic</option>
+        <option value="pro">Pro</option>
+      </select>
+      <button id="submit" type="submit">Send</button>
+    </form>
+    <iframe id="frame" srcdoc="<body style='margin:0'><button id='inner' style='position:absolute;left:20px;top:30px;width:100px;height:40px'>Inner</button></body>"></iframe>
+    <a id="popup" href="about:blank" target="_blank" style="position:absolute;left:100px;top:600px">Open tab</a>
+    <div id="spacer"></div>
+    <script>
+      // A page script clicking for the user must not be recorded as a user action.
+      window.scriptedClick = () => document.getElementById('continue').click();
+    </script>
+  </body>
+</html>
