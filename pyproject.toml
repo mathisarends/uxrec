@@ -30,6 +30,7 @@ dev = [
 [tool.pytest.ini_options]
 addopts = "-m 'not integration'"
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: needs a local Chrome (and, where noted, ffmpeg and a display)",
 ]
