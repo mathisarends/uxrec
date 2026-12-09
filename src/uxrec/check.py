@@ -8,14 +8,23 @@ frame. Run it on a lab machine to see that capture, Chrome and clock line up.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from uxrec.config import Config
+from uxrec.control import state_dir
 from uxrec.post.media import scan_frames
 from uxrec.post.sync import synchronize
 from uxrec.recorder import Recorder, new_session_meta
-from uxrec.session import SessionPaths, create_session, read_json, read_jsonl, write_json
+from uxrec.session import (
+    SessionPaths,
+    create_session,
+    read_json,
+    read_jsonl,
+    utc_now_iso,
+    write_json,
+)
 
 _CHECK_PAGE = """<!doctype html>
 <html lang="en">
@@ -162,3 +171,28 @@ def measure(paths: SessionPaths, *, fps: int, ffmpeg: str = "ffmpeg") -> SyncChe
         expected_video_ms=click["t"] + sync["offset_ms"],
         observed_video_ms=round(shown.time_s * 1000),
     )
+
+
+# --- The last result on this machine --------------------------------------------------
+
+
+def _result_file(sessions_dir: Path) -> Path:
+    return state_dir(sessions_dir) / "check.json"
+
+
+def save_result(sessions_dir: Path, result: SyncCheck | None, error: str | None = None) -> None:
+    """Remember the outcome, so the console can show when the machine was last checked."""
+    record: dict[str, Any] = {"at": utc_now_iso()}
+    if result is not None:
+        record |= asdict(result) | {"error_ms": result.error_ms, "ok": result.ok}
+    else:
+        record |= {"ok": False, "failure": error}
+    state_dir(sessions_dir).mkdir(parents=True, exist_ok=True)
+    write_json(_result_file(sessions_dir), record)
+
+
+def last_result(sessions_dir: Path) -> dict[str, Any] | None:
+    try:
+        return read_json(_result_file(sessions_dir))
+    except (OSError, ValueError):
+        return None

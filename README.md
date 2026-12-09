@@ -74,6 +74,30 @@ participant closes Chrome.
 | `uxrec delete <session>` | Remove a session completely; `--expired` removes all past retention. |
 | `uxrec devices` | List microphones and cameras. |
 | `uxrec check` | Verify that a click's event time and its video frame agree. |
+| `uxrec ui` | Open the moderator console. |
+
+### Moderator console
+
+`uxrec ui` does the same from a window instead of a terminal: prepare and start
+a session (with one consent box per captured data type), watch it while it
+records, stop it, run the sync check, and process sessions afterwards.
+
+```bash
+uxrec ui              # opens the console as an app window on the second display
+uxrec ui --no-window  # only serves http://127.0.0.1:8765/
+```
+
+The console is a small page served by uxrec itself on 127.0.0.1; no Node or
+extra package is needed. It opens in a Chrome instance of its own, without a
+debugging port, so it never shows up in the session's event log. Its window
+goes to the display that is not recorded; with a single display the sidebar
+warns that the console is in the video. It keeps no state of its own: CLI and
+console can start, stop and process the same sessions interchangeably.
+
+While a session records, the recorder writes a heartbeat to
+`sessions/.uxrec/live.json` (frames, event and screenshot counts) that the
+console reads once a second. The last sync check is kept in
+`sessions/.uxrec/check.json`.
 
 A session is named by its id, a unique part of it (`P07`), `latest`, or a path.
 Sessions are stored in `./sessions`; change it with `--sessions-dir` or

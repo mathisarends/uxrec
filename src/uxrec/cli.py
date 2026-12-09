@@ -15,21 +15,18 @@ from typing import Any
 
 from uxrec import __version__, control
 from uxrec.capture import CaptureError, list_devices
-from uxrec.chrome import ChromeError, find_chrome
+from uxrec.chrome import ChromeError
 from uxrec.config import ConfigError, build_config
 from uxrec.post.media import MediaError
 from uxrec.post.transcript import TranscriptionError
-from uxrec.recorder import new_session_meta
 from uxrec.session import (
     SessionError,
     SessionPaths,
-    create_session,
     delete_session,
     find_session,
     is_expired,
     list_sessions,
     read_json,
-    write_json,
 )
 
 # Named here so that --help does not need to import the speech-to-text stack.
@@ -107,14 +104,7 @@ def _start(arguments: argparse.Namespace) -> int:
     if (active := _recover_if_dead(sessions_dir)) is not None:
         raise CliError(f"{active['session']} is still recording; end it with: uxrec stop")
 
-    # Fail here, in the moderator's terminal, rather than in the detached recorder.
-    find_chrome(config.chrome)
-    if config.capture and shutil.which(config.ffmpeg) is None:
-        raise CliError(f"ffmpeg not found ({config.ffmpeg}); install it or set [capture] ffmpeg")
-
-    paths = create_session(sessions_dir, config.pseudonym)
-    write_json(paths.meta, new_session_meta(paths, config))
-
+    paths = control.prepare_session(sessions_dir, config)
     if arguments.foreground:
         _say(f"Recording {paths.id}. Stop with Ctrl+C or: uxrec stop")
         _configure_logging(paths, echo=True)
@@ -290,7 +280,7 @@ def _process(arguments: argparse.Namespace) -> int:
 
 
 def _check(arguments: argparse.Namespace) -> int:
-    from uxrec.check import CheckError, run_sync_check
+    from uxrec.check import CheckError, run_sync_check, save_result
 
     if _recover_if_dead(arguments.sessions_dir) is not None:
         raise CliError("a session is recording; the check would show up in it")
@@ -304,10 +294,12 @@ def _check(arguments: argparse.Namespace) -> int:
             )
         )
     except CheckError as error:
+        save_result(arguments.sessions_dir, None, str(error))
         raise CliError(str(error)) from error
     finally:
         if not arguments.keep:
             shutil.rmtree(workdir, ignore_errors=True)
+    save_result(arguments.sessions_dir, result)
 
     _say(f"Capture: {result.measured_fps} fps measured, {result.fps} requested")
     _say(f"Offset:  video time = t {result.offset_ms:+d} ms")
@@ -320,6 +312,36 @@ def _check(arguments: argparse.Namespace) -> int:
     if arguments.keep:
         _say(f"Kept: {paths.root}")
     return 0 if result.ok else 1
+
+
+# --- ui -------------------------------------------------------------------------------
+
+
+def _ui(arguments: argparse.Namespace) -> int:
+    import threading
+    import time
+
+    from uxrec.ui.display import open_console_window
+    from uxrec.ui.server import make_server
+
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    server, url = make_server(arguments.sessions_dir, arguments.config, arguments.port)
+    threading.Thread(target=server.serve_forever, name="uxrec-ui", daemon=True).start()
+    _say(f"uxrec console on {url}")
+    try:
+        if not arguments.no_window:
+            opened = time.monotonic()
+            window = open_console_window(url, arguments.chrome)
+            while window.poll() is None:
+                time.sleep(0.5)
+            if time.monotonic() - opened > 5:
+                return 0
+            # Chrome handed the window to a console instance that was already open.
+        _say("Serving until Ctrl+C.")
+        while True:
+            time.sleep(0.5)
+    finally:
+        server.shutdown()
 
 
 # --- Parser ---------------------------------------------------------------------------
@@ -424,6 +446,18 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--chrome", help="path of the Chrome executable")
     check.add_argument("--keep", action="store_true", help="keep the recorded check session")
     check.set_defaults(run=_check)
+
+    ui = commands.add_parser(
+        "ui",
+        help="open the moderator console",
+        description="Serve the console on 127.0.0.1 and open it as an app window on the "
+        "second display. Recording, stopping and the sync check work as in the CLI.",
+    )
+    ui.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default 8765)")
+    ui.add_argument("--config", type=Path, help="config file (default: ./uxrec.toml)")
+    ui.add_argument("--chrome", help="path of the Chrome executable for the console window")
+    ui.add_argument("--no-window", action="store_true", help="only serve; open the URL yourself")
+    ui.set_defaults(run=_ui)
 
     devices = commands.add_parser("devices", help="list microphones and cameras")
     devices.add_argument("--ffmpeg", default="ffmpeg")
