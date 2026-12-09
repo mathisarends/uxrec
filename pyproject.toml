@@ -1,0 +1,43 @@
+[project]
+name = "uxrec"
+version = "0.1.0"
+description = "Records on-site usability test sessions into one time-aligned session folder."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "cdpify[websocket]>=0.6.0,<0.7",
+]
+
+[project.optional-dependencies]
+whisper = [
+    "faster-whisper>=1.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/uxrec"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=1.0",
+    "ruff>=0.14",
+]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not integration'"
+asyncio_mode = "auto"
+markers = [
+    "integration: needs a local Chrome (and, where noted, ffmpeg and a display)",
+]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP"]
