@@ -11,6 +11,8 @@ CONFIG_FILE = "uxrec.toml"
 
 WindowMode = Literal["maximized", "fullscreen", "kiosk"]
 ScreenshotFormat = Literal["png", "jpeg", "webp"]
+DisplayMode = Literal["primary", "all"]
+GrabberChoice = Literal["auto", "ddagrab", "gdigrab"]
 
 
 class ConfigError(Exception):
@@ -39,6 +41,9 @@ class Config:
     capture: bool = True
     ffmpeg: str = "ffmpeg"
     fps: int = 30
+    display: DisplayMode = "primary"
+    grabber: GrabberChoice = "auto"
+    video_height: int = 1080
     audio: bool = True
     mic: str | None = None
     webcam: str | None = None
@@ -98,8 +103,19 @@ class Config:
 
 _SECTIONS: dict[str, tuple[str, ...]] = {
     "study": ("study", "scenario", "tasks", "retention_days", "start_url"),
-    "chrome": ("chrome", "window"),
-    "capture": ("capture", "ffmpeg", "fps", "audio", "mic", "webcam", "max_duration_s"),
+    "chrome": ("chrome", "window", "headless"),
+    "capture": (
+        "capture",
+        "ffmpeg",
+        "fps",
+        "display",
+        "grabber",
+        "video_height",
+        "audio",
+        "mic",
+        "webcam",
+        "max_duration_s",
+    ),
     "browser": ("pointer_hz", "screenshots", "screenshot_format", "network", "sync_marker"),
 }
 
