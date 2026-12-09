@@ -61,7 +61,8 @@ class BrowserError(Exception):
 class _Tab:
     """What the recorder knows about one browser tab."""
 
-    label: str
+    label: str = ""
+    """``T1``, ``T2``, ... in the order the tabs appeared."""
     url: str = ""
     viewport: dict[str, Any] | None = None
     last_key_t: int = -(10**9)
@@ -274,11 +275,10 @@ class BrowserRecorder:
         parent = self._targets.get(parent_session_id or "")
 
         if kind == "tab":
-            tab = _Tab(label=f"T{len(self._tabs) + 1}", url=info.get("url", ""))
-            self._tabs.append(tab)
-            target = _Target(session=session, target_id=info["targetId"], kind=kind, tab=tab)
+            # Chrome also wraps things nobody sees in tab targets (extension
+            # background pages); a tab counts once a page shows up in it.
+            target = _Target(session=session, target_id=info["targetId"], kind=kind, tab=_Tab())
             self._targets[session.session_id] = target
-            self._record_tab_open(tab, info)
             self._spawn(self._setup_tab(target))
             return
 
@@ -298,6 +298,8 @@ class BrowserRecorder:
             main_frame_id=info["targetId"],
         )
         self._targets[session.session_id] = target
+        if kind == "page" and not target.tab.label:
+            self._open_tab(target.tab, info)
         self._spawn(self._setup_document_target(target))
 
     def _on_detached(self, params: dict[str, Any]) -> None:
@@ -307,7 +309,7 @@ class BrowserRecorder:
         for waiter in target.load_waiters:
             if not waiter.done():
                 waiter.cancel()
-        if target.kind == "tab":
+        if target.kind == "tab" and target.tab.label:
             self._write_event(
                 {
                     "id": self._new_id(),
@@ -327,15 +329,18 @@ class BrowserRecorder:
                 self._record_navigation(target, target.url, same_document=False)
                 return
 
-    def _record_tab_open(self, tab: _Tab, info: dict[str, Any]) -> None:
+    def _open_tab(self, tab: _Tab, info: dict[str, Any]) -> None:
+        tab.label = f"T{len(self._tabs) + 1}"
+        tab.url = info.get("url", "")
+        self._tabs.append(tab)
         record: dict[str, Any] = {
             "id": self._new_id(),
             "t": self._clock.now(),
             "type": "tab_open",
             "tab": tab.label,
         }
-        if info.get("url"):
-            record["url"] = info["url"]
+        if tab.url:
+            record["url"] = tab.url
         self._write_event(record)
 
     async def _setup_tab(self, target: _Target) -> None:
