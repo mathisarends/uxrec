@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="uxrec-token" content="{{TOKEN}}" />
+    <title>uxrec console</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand"><span class="ring"></span><b>uxrec</b><span class="mono dim">console</span></div>
+      <nav>
+        <button class="nav active" data-view="record">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+          Record
+        </button>
+        <button class="nav" data-view="sessions">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+          Sessions
+        </button>
+      </nav>
+      <div class="machine" id="machine">
+        <div><span class="dot ok"></span><span id="machine-host">–</span></div>
+        <div class="mono dim small" id="machine-address">–</div>
+        <div class="small" id="machine-display">–</div>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div class="crumbs"><span class="dim">Dashboard</span><span class="sep">/</span><span id="crumb">New recording</span></div>
+        <div class="pill" id="health-pill"><span class="dot"></span><span>Connecting…</span></div>
+      </header>
+
+      <div class="content">
+        <div class="banner hidden" id="banner"></div>
+
+        <!-- Prepare ------------------------------------------------------------>
+        <section id="view-prepare" class="view">
+          <div class="card">
+            <div class="card-head">
+              <h2>Start a recording</h2>
+              <span class="mono dim small" id="study-label"></span>
+            </div>
+            <form id="start-form" autocomplete="off">
+              <div class="form-row">
+                <label class="field narrow">Pseudonym
+                  <input class="mono" name="pseudonym" required maxlength="32" spellcheck="false" />
+                </label>
+                <label class="field wide">Start URL
+                  <input class="mono" name="start_url" spellcheck="false" placeholder="chrome://newtab/" />
+                </label>
+                <label class="field narrow">Consent form
+                  <input class="mono" name="consent_ref" placeholder="CF-2026-0001" spellcheck="false" />
+                </label>
+              </div>
+              <div class="consent">
+                <span class="dim">Consent for</span>
+                <div id="consent-boxes" class="chips"></div>
+              </div>
+              <div class="card-foot">
+                <span id="start-missing" class="dim"></span>
+                <button type="submit" class="btn primary" id="start-button" disabled>Launch Chrome &amp; record</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="section-head">
+            <h3>System</h3>
+            <button class="btn small" id="check-button">Run sync check</button>
+          </div>
+          <div class="grid" id="system-grid"></div>
+
+          <div class="section-head"><h3>Latest session</h3></div>
+          <div class="card latest" id="latest"></div>
+        </section>
+
+        <!-- Recording ---------------------------------------------------------->
+        <section id="view-recording" class="view hidden">
+          <div class="card rec-head">
+            <span class="rec-badge"><span class="dot"></span>REC</span>
+            <span class="timer mono" id="timer">00:00:00</span>
+            <span class="dim" id="rec-meta"></span>
+            <span class="spacer"></span>
+            <button class="btn danger" id="stop-button"><span class="square"></span><span>Stop</span></button>
+          </div>
+
+          <div id="issues"></div>
+
+          <div class="grid three">
+            <div class="tile" id="tile-video"></div>
+            <div class="tile" id="tile-audio"></div>
+            <div class="tile" id="tile-browser"></div>
+          </div>
+
+          <div class="card statusbar" id="statusbar"></div>
+
+          <div class="grid two">
+            <div class="card panel">
+              <div class="panel-head"><b>Activity</b><span class="dim small">events.jsonl</span></div>
+              <ol class="activity" id="activity"></ol>
+            </div>
+            <div class="card panel">
+              <div class="panel-head"><b>Log</b><span class="dim small">recorder.log</span></div>
+              <ol class="log mono" id="log"></ol>
+            </div>
+          </div>
+        </section>
+
+        <!-- Sessions ----------------------------------------------------------->
+        <section id="view-sessions" class="view hidden">
+          <div class="card">
+            <div class="card-head">
+              <h2>Sessions</h2>
+              <span class="mono dim small" id="sessions-dir"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="sessions">
+                <thead>
+                  <tr><th>Session</th><th>Status</th><th>Duration</th><th>Events</th><th>Sync</th><th>Keep until</th><th></th></tr>
+                </thead>
+                <tbody id="sessions-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -19,25 +19,32 @@ import time
 from pathlib import Path
 from typing import Any
 
+from uxrec.capture import CaptureError
+from uxrec.chrome import find_chrome
 from uxrec.config import Config
-from uxrec.recorder import Recorder, update_meta
-from uxrec.session import SessionPaths, read_json, utc_now_iso, write_json
+from uxrec.recorder import Recorder, new_session_meta, update_meta
+from uxrec.session import SessionPaths, create_session, read_json, utc_now_iso, write_json
 
 logger = logging.getLogger(__name__)
 
 _STATE_DIR = ".uxrec"
 
 
-def _state_dir(sessions_dir: Path) -> Path:
+def state_dir(sessions_dir: Path) -> Path:
+    """Where recorder, CLI and console leave state for each other."""
     return sessions_dir / _STATE_DIR
 
 
 def _active_file(sessions_dir: Path) -> Path:
-    return _state_dir(sessions_dir) / "active.json"
+    return state_dir(sessions_dir) / "active.json"
 
 
 def _stop_file(sessions_dir: Path) -> Path:
-    return _state_dir(sessions_dir) / "stop"
+    return state_dir(sessions_dir) / "stop"
+
+
+def _live_file(sessions_dir: Path) -> Path:
+    return state_dir(sessions_dir) / "live.json"
 
 
 # --- The recording that is running ----------------------------------------------------
@@ -52,13 +59,22 @@ def read_active(sessions_dir: Path) -> dict[str, Any] | None:
 
 
 def _write_active(sessions_dir: Path, active: dict[str, Any]) -> None:
-    _state_dir(sessions_dir).mkdir(parents=True, exist_ok=True)
+    state_dir(sessions_dir).mkdir(parents=True, exist_ok=True)
     write_json(_active_file(sessions_dir), active)
 
 
 def _clear_active(sessions_dir: Path) -> None:
     _active_file(sessions_dir).unlink(missing_ok=True)
     _stop_file(sessions_dir).unlink(missing_ok=True)
+    _live_file(sessions_dir).unlink(missing_ok=True)
+
+
+def read_live(sessions_dir: Path) -> dict[str, Any] | None:
+    """The recorder's last heartbeat: session time, captured frames, record counts."""
+    try:
+        return read_json(_live_file(sessions_dir))
+    except (OSError, ValueError):
+        return None
 
 
 def _windows_process_name(pid: int) -> str | None:
@@ -123,6 +139,23 @@ def is_recording(active: dict[str, Any] | None) -> bool:
 # --- Starting -------------------------------------------------------------------------
 
 
+def prepare_session(sessions_dir: Path, config: Config) -> SessionPaths:
+    """Create the folder and ``session.json`` of a recording about to start.
+
+    Checks first what a detached recorder could only report in its log, so the
+    moderator sees a missing Chrome or ffmpeg right away.
+    """
+    config.validate()
+    find_chrome(config.chrome)
+    if config.capture and shutil.which(config.ffmpeg) is None:
+        raise CaptureError(
+            f"ffmpeg not found ({config.ffmpeg}); install it or set [capture] ffmpeg"
+        )
+    paths = create_session(sessions_dir, config.pseudonym)
+    write_json(paths.meta, new_session_meta(paths, config))
+    return paths
+
+
 def spawn_recorder(paths: SessionPaths, sessions_dir: Path) -> subprocess.Popen[bytes]:
     """Start the recorder as a process of its own, without a window."""
     command = [sys.executable, "-m", "uxrec", "--sessions-dir", str(sessions_dir)]
@@ -180,6 +213,24 @@ async def _watch_stop_file(sessions_dir: Path, session_id: str, stop: asyncio.Ev
         await asyncio.sleep(0.2)
 
 
+async def _heartbeat(sessions_dir: Path, recorder: Recorder, session_id: str) -> None:
+    """Live values for the console, which runs in another process."""
+    live_file = _live_file(sessions_dir)
+    while True:
+        live = {
+            "session": session_id,
+            "t": recorder.clock.now() if recorder.clock else None,
+            "frames": recorder.capture.frames if recorder.capture else None,
+            "counts": recorder.browser.counts if recorder.browser else {},
+        }
+        try:
+            write_json(live_file, live)
+        except OSError:
+            # A reader holding the file open on Windows; the next beat follows.
+            pass
+        await asyncio.sleep(1.0)
+
+
 async def record(paths: SessionPaths, sessions_dir: Path) -> str:
     """Run one recording in this process until it is stopped. Returns the end reason."""
     config = Config.from_dict(read_json(paths.meta)["config"])
@@ -197,6 +248,7 @@ async def record(paths: SessionPaths, sessions_dir: Path) -> str:
 
     reason = "stopped"
     watcher: asyncio.Task[None] | None = None
+    heartbeat: asyncio.Task[None] | None = None
     try:
         await recorder.start()
         # Enough to clean up after this process if it dies without doing so itself.
@@ -206,12 +258,14 @@ async def record(paths: SessionPaths, sessions_dir: Path) -> str:
         _write_active(sessions_dir, active)
 
         watcher = asyncio.create_task(_watch_stop_file(sessions_dir, paths.id, stop))
+        heartbeat = asyncio.create_task(_heartbeat(sessions_dir, recorder, paths.id))
         reason = await recorder.run(stop)
     except asyncio.CancelledError:
         reason = "interrupted"
     finally:
-        if watcher is not None:
-            watcher.cancel()
+        for task in (watcher, heartbeat):
+            if task is not None:
+                task.cancel()
         await asyncio.shield(recorder.stop(reason))
         _clear_active(sessions_dir)
     return reason
