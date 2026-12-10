@@ -90,11 +90,19 @@ uxrec ui --no-window  # only serves http://127.0.0.1:8765/
 The console is a small page served by uxrec itself on 127.0.0.1; no Node or
 extra package is needed. It opens in a Chrome instance of its own, without a
 debugging port, so it never shows up in the session's event log. Its window
-goes to the display that is not recorded; with a single display the studio
-warns that the console is in the video. It keeps no state of its own: CLI and
-console can start, stop and process the same sessions interchangeably.
+opens on a secondary display when available. On a Windows extended desktop, select
+the participant's recording display and the interviewer's display in
+**Bildschirmaufteilung** before starting. The studio moves its own window and
+the participant's Chrome to those displays. With `--no-window`, move your browser
+to the interviewer display yourself. With one display, the studio warns that
+the console can appear in the video.
 
-The German interviewer studio shows one downscaled frame per second from the
+The interviewer studio supports German and English. Choose **Deutsch** or
+**English** in the top bar at any time. The studio initially follows the browser
+language and remembers an explicit choice on this device. Study content and
+participant recordings keep their original language.
+
+The studio shows one downscaled frame per second from the
 recorded display. Its microphone meter uses peak levels from the same audio
 samples that ffmpeg encodes. The recorder publishes these measurements in
 `sessions/.uxrec/live.json` and clears the heartbeat when the session ends.
@@ -104,7 +112,8 @@ saving. The last sync check is kept in `sessions/.uxrec/check.json`.
 
 Open `/demo` on the console URL to try a simulated interview with a recorded
 travel-booking example. **Demo-Modus** lets you simulate silence, signal loss
-or a stalled recording and reset the example. Demo actions stay in the browser tab.
+or a stalled recording and reset the example. Open `/demo?setup=1` to try
+the screen selection before starting. Demo actions stay in the browser tab.
 
 To run the same studio as an Electron desktop app from the repository:
 
@@ -244,7 +253,7 @@ participant are not told apart yet.
 | --- | --- |
 | Lab OS | Windows first: Desktop Duplication (`ddagrab`) for the display, DirectShow for the microphone, GDI as fallback. |
 | Full display or page screencast | Full display through ffmpeg. No `Page.startScreencast` fallback. |
-| Displays | The primary display by default; `--display all` records the whole desktop. Video taller than 1080 px is scaled down (`[capture] video_height`). |
+| Displays | The CLI defaults to the primary display. On Windows, the presenter selection or `--display DISPLAY2` targets a named display using its GDI capture rectangle. `--display all` records the whole desktop. Video taller than 1080 px is scaled down (`[capture] video_height`). |
 | Transcription | A provider API through vocalbin; no diarization. |
 | Pointer movement | Off by default; `--pointer-hz` samples it. |
 | Storage | Session folders on disk. The studio can also read a mounted SeaweedFS archive. |

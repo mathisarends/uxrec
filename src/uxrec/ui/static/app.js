@@ -1,3 +1,5 @@
+import { countLabel, language, selectLanguage, t, translatePage } from "./i18n.js";
+
 const $ = (id) => document.getElementById(id);
 const demo = location.pathname === "/demo" ? await import("./demo.js") : null;
 const token = document.querySelector('[name="uxrec-token"]').content;
@@ -8,7 +10,8 @@ let state,
   listSignature,
   lastJob,
   stopId,
-  reviewKey;
+  reviewKey,
+  refreshReview;
 let offline = true,
   busy = false,
   loadingSessions = false,
@@ -41,14 +44,22 @@ function badge(label, tone, symbol = "") {
 function setBadge(id, label, tone, symbol) {
   $(id).replaceChildren(badge(label, tone, symbol));
 }
-function notice(text, tone = "ok") {
-  $("banner").hidden = !text;
+let bannerMessage = "";
+function refreshBanner() {
+  $("banner").textContent = typeof bannerMessage === "function" ? bannerMessage() : bannerMessage;
+}
+function notice(message, tone = "ok") {
+  bannerMessage = message;
+  $("banner").hidden = !message;
   $("banner").className = "notice " + tone;
-  $("banner").textContent = text;
+  refreshBanner();
 }
 async function api(path, body) {
   if (demo) return demo.request(path, body);
-  const options = { headers: { "X-Uxrec-Token": token }, signal: AbortSignal.timeout(12000) };
+  const options = {
+    headers: { "X-Uxrec-Token": token, "Accept-Language": language },
+    signal: AbortSignal.timeout(12000),
+  };
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = "application/json";
@@ -56,10 +67,11 @@ async function api(path, body) {
   }
   const response = await fetch(path, options);
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || response.statusText);
+  if (!response.ok)
+    throw Error(response.status === 403 ? t("error.auth") : data.error || response.statusText);
   return data;
 }
-const number = (n) => Number(n).toLocaleString("de-DE");
+const number = (n) => Number(n).toLocaleString(language);
 function clock(ms, full = false) {
   if (ms == null) return "–";
   const s = Math.max(0, Math.floor(ms / 1000)),
@@ -75,58 +87,64 @@ function size(n) {
   if (n == null) return "–";
   const gb = n >= 1024 ** 3;
   return (
-    (n / 1024 ** (gb ? 3 : 2)).toLocaleString("de-DE", { maximumFractionDigits: gb ? 1 : 0 }) +
+    (n / 1024 ** (gb ? 3 : 2)).toLocaleString(language, { maximumFractionDigits: gb ? 1 : 0 }) +
     (gb ? " GB" : " MB")
   );
 }
-function date(iso) {
+function date(iso, options = { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) {
   if (!iso) return "–";
   const d = new Date(iso);
-  return Number.isNaN(+d)
-    ? "–"
-    : d.toLocaleString("de-DE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(+d) ? "–" : d.toLocaleString(language, options);
 }
-const names = {
-  processed: "Verarbeitet",
-  finished: "Gespeichert",
-  partial: "Teilaufnahme",
-  failed: "Fehlgeschlagen",
-  crashed: "Abgebrochen",
-  processing: "Verarbeitet …",
-  recording: "In Aufnahme",
-  starting: "Startet",
+const eventKeys = {
+  click: "event.click",
+  navigate: "event.navigation",
+  navigation: "event.navigation",
+  select: "event.select",
+  scroll: "event.scroll",
+  key: "event.key",
+  input: "event.input",
+  type: "event.input",
+  submit: "event.submit",
+  done: "event.done",
 };
-const eventNames = {
-  click: "Klick",
-  navigate: "Navigation",
-  navigation: "Navigation",
-  select: "Auswahl",
-  scroll: "Scrollen",
-  key: "Taste",
-  input: "Eingabe",
-  type: "Eingabe",
-  submit: "Absenden",
-  done: "Ende",
+const consentKeys = {
+  screen: "consent.screen",
+  audio: "live.mic",
+  keystrokes: "consent.keystrokes",
+  network: "consent.network",
+  webcam: "consent.webcam",
 };
-const endReasons = {
-  capture_exited: "Bildschirmaufnahme beendet",
-  recorder_crashed: "Recorder ausgefallen",
-  chrome_exited: "Teilnehmerbrowser geschlossen",
-  interrupted: "Aufnahme unterbrochen",
-};
-const consentNames = {
-  screen: "Bildschirm",
-  audio: "Mikrofon",
-  keystrokes: "Tastatureingaben",
-  network: "Netzwerk",
-  webcam: "Webcam",
-};
-const pageTitles = { studio: "Live-Ansicht", archiv: "Aufnahmen", diagnose: "Diagnose" };
+const statuses = new Set([
+  "processed",
+  "finished",
+  "partial",
+  "failed",
+  "crashed",
+  "processing",
+  "recording",
+  "starting",
+]);
+const reasons = new Set([
+  "display_changed",
+  "capture_exited",
+  "recorder_crashed",
+  "chrome_exited",
+  "interrupted",
+]);
+const statusName = (code) => (statuses.has(code) ? t("state." + code) : code);
+const eventName = (code) => (Object.hasOwn(eventKeys, code) ? t(eventKeys[code]) : code);
+const endReason = (code) => (reasons.has(code) ? t("end." + code) : "");
+const pageTitles = { studio: "nav.studio", archiv: "nav.archive", diagnose: "nav.diagnostics" };
+function displayName(id, fallback) {
+  const match = /^DISPLAY(\d+)$/.exec(id);
+  return match ? t("screens.name", { id: match[1] }) : fallback;
+}
 const sidebar = $("shell");
 function collapse(value) {
   sidebar.classList.toggle("collapsed", value);
   $("toggle-nav").setAttribute("aria-expanded", String(!value));
-  $("toggle-nav").setAttribute("aria-label", value ? "Seitenleiste ausklappen" : "Seitenleiste einklappen");
+  $("toggle-nav").setAttribute("aria-label", value ? t("nav.expand") : t("nav.collapse"));
 }
 collapse(localStorage.getItem("labrec.sidebar") === "collapsed");
 $("toggle-nav").onclick = () => {
@@ -142,8 +160,8 @@ function route() {
   $("archive").hidden = page !== "archiv" || detail;
   $("diagnostics").hidden = page !== "diagnose";
   $("review").hidden = !detail;
-  $("crumb").textContent = detail ? "Aufnahmen / Durchsicht" : pageTitles[page];
-  document.title = "Labrec · " + (detail ? "Durchsicht" : pageTitles[page]);
+  $("crumb").textContent = detail ? t("nav.reviewPath") : t(pageTitles[page]);
+  document.title = "Labrec · " + (detail ? t("nav.review") : t(pageTitles[page]));
   for (const a of document.querySelectorAll(".nav")) {
     const active = a.dataset.view === page;
     a.classList.toggle("active", active);
@@ -153,6 +171,7 @@ function route() {
   if (detail && state && reviewKey !== location.hash) openReview(source, sid);
   else if (!detail && reviewKey) {
     reviewKey = null;
+    refreshReview = null;
     $("review-body").replaceChildren();
   }
   if (page === "diagnose" && state && !systemLoaded) loadSystem();
@@ -162,7 +181,7 @@ $("search").addEventListener("input", renderLists);
 
 function sessionList(items, empty) {
   if (!items.length) return el("div", { class: "card empty" }, empty);
-  const labels = ["Aufnahme", "Zeitpunkt", "Dauer", "Status", ""];
+  const labels = [t("archive.recording"), t("archive.date"), t("archive.duration"), t("archive.status"), ""];
   const head = el(
     "div",
     { class: "list-row list-label", "aria-hidden": "true" },
@@ -181,7 +200,7 @@ function sessionList(items, empty) {
         {
           class: "list-row",
           href: "#archiv/" + encodeURIComponent(s.source || "local") + "/" + encodeURIComponent(s.id),
-          "aria-label": "Aufnahme ansehen · " + title + " · " + (s.pseudonym || s.id),
+          "aria-label": t("archive.open", { title, id: s.pseudonym || s.id }),
         },
         el(
           "span",
@@ -194,13 +213,15 @@ function sessionList(items, empty) {
             el(
               "small",
               {},
-              [s.pseudonym, s.study, s.source === "archive" && "Archiv"].filter(Boolean).join(" · "),
+              [s.pseudonym, s.study, s.source === "archive" && t("archive.external")]
+                .filter(Boolean)
+                .join(" · "),
             ),
           ),
         ),
         el("span", { class: "date" }, date(s.started_at)),
         el("span", { class: "duration" }, clock(s.duration_ms)),
-        badge(names[status] || status, tone, status === "processed" ? "check" : ""),
+        badge(statusName(status), tone, status === "processed" ? "check" : ""),
         icon("chevron", "row-arrow"),
       );
     }),
@@ -222,14 +243,15 @@ function cover(s) {
 function renderLists() {
   const items = sessions.filter((s) => !["starting", "recording"].includes(s.status));
   $("archive-count").textContent = String(items.length);
-  $("library-total").textContent = items.length + (items.length === 1 ? " Sitzung" : " Sitzungen");
-  const q = $("search").value.trim().toLocaleLowerCase("de");
+  $("library-total").textContent = countLabel("archive.sessions", items.length);
+  const q = $("search").value.trim().toLocaleLowerCase(language);
   const filtered = items.filter((s) =>
-    [s.id, s.study, s.scenario, s.pseudonym, names[s.status]].join(" ").toLocaleLowerCase("de").includes(q),
+    [s.id, s.study, s.scenario, s.pseudonym, statusName(s.status)]
+      .join(" ")
+      .toLocaleLowerCase(language)
+      .includes(q),
   );
-  $("archive-list").replaceChildren(
-    sessionList(filtered, q ? "Keine passenden Aufnahmen gefunden." : "Noch keine Aufnahmen vorhanden."),
-  );
+  $("archive-list").replaceChildren(sessionList(filtered, q ? t("archive.noMatch") : t("archive.empty")));
 }
 async function loadSessions() {
   if (loadingSessions) return;
@@ -243,7 +265,7 @@ async function loadSessions() {
     }
   } catch (e) {
     listSignature = null;
-    $("archive-list").replaceChildren(el("p", { class: "empty" }, "Archiv nicht erreichbar · " + e.message));
+    $("archive-list").replaceChildren(el("p", { class: "empty" }, t("archive.error", { error: e.message })));
   } finally {
     loadingSessions = false;
   }
@@ -255,27 +277,36 @@ function screen(rec, fresh) {
     frame = rec.preview;
   const hasFrame = rec.capture.enabled && (rec.demo_screen || frame?.jpeg);
   const current = hasFrame && fresh && Date.now() / 1000 - frame.at < 5;
+  $("record-screen-label").textContent = displayName(
+    rec.capture.display,
+    rec.capture.display_label || t("live.screen"),
+  );
   setBadge(
     "screen-status",
-    !hasFrame ? "Kein Bild" : current ? "Live" : "Standbild",
+    !hasFrame ? t("live.noImage") : current ? t("live.live") : t("live.still"),
     current ? "ok" : "neutral",
   );
   $("screen-detail").textContent = current
-    ? "Live-Vorschau · 1 Bild/s"
+    ? t("live.preview")
     : hasFrame
-      ? "Letztes empfangenes Bild"
-      : "Vorschau ausstehend";
+      ? t("live.lastImage")
+      : t("live.pending");
   if (previewSession !== rec.id) {
     box.replaceChildren();
     previewAt = null;
     previewSession = rec.id;
   }
   if (!hasFrame) {
-    box.textContent = rec.capture.enabled ? "Warte auf das erste Bild …" : "Bildschirmaufnahme deaktiviert";
+    box.textContent = rec.capture.enabled ? t("live.firstImage") : t("live.captureOff");
   } else if (rec.demo_screen) {
     if (!box.querySelector("iframe"))
       box.replaceChildren(
-        el("iframe", { src: "/participant.html", title: "Simulierter Teilnehmerbildschirm", tabindex: "-1" }),
+        el("iframe", {
+          src: "/participant.html",
+          "data-i18n-title": "live.demoScreen",
+          title: t("live.demoScreen"),
+          tabindex: "-1",
+        }),
       );
     for (const animation of box.querySelector("iframe").contentDocument?.getAnimations() || []) {
       if (current && animation.playState === "paused") animation.play();
@@ -284,7 +315,7 @@ function screen(rec, fresh) {
   } else if (frame.at !== previewAt) {
     let img = box.querySelector("img");
     if (!img) {
-      img = el("img", { alt: "Bildschirm der teilnehmenden Person" });
+      img = el("img", { "data-i18n-alt": "live.screenAlt", alt: t("live.screenAlt") });
       box.replaceChildren(img);
     }
     img.src = "data:image/jpeg;base64," + frame.jpeg;
@@ -301,10 +332,10 @@ function instruments(rec, connected) {
   const silent = measured && Math.max(...values.slice(-10)) < -62;
   setBadge(
     "mic-state",
-    !c.audio ? "Aus" : !measured ? "Kein Messwert" : silent ? "Stille" : "Signal aktiv",
+    !c.audio ? t("live.off") : !measured ? t("live.noLevel") : silent ? t("live.silence") : t("live.signal"),
     !c.audio ? "neutral" : !measured || silent ? "warn" : "ok",
   );
-  $("mic-name").textContent = c.mic || (c.audio ? "Standardmikrofon" : "Audio deaktiviert");
+  $("mic-name").textContent = c.mic || (c.audio ? t("live.defaultMic") : t("live.audioOff"));
   $("level").textContent = (peak === null ? "–" : peak <= -90 ? "≤ −90" : number(Math.round(peak))) + " dBFS";
   bars.forEach((bar, i) => {
     const threshold = -60 + ((i + 1) * 60) / bars.length;
@@ -322,21 +353,22 @@ function instruments(rec, connected) {
     rec.issues.some((i) => i.level === "error") ||
     (c.enabled && c.alive === false);
   const status = !connected
-    ? "Offline"
+    ? "live.offline"
     : stopping
-      ? "Speichert …"
+      ? "live.saving"
       : starting
-        ? "Startet …"
+        ? "live.starting"
         : broken
-          ? "Prüfen"
+          ? "live.check"
           : !c.enabled
-            ? "Nur Ereignisse"
+            ? "live.eventsOnly"
             : c.alive !== true || c.bytes_per_s == null
-              ? "Wird geprüft"
-              : "Läuft";
-  const tone = broken ? "error" : status === "Läuft" ? "ok" : "neutral";
-  setBadge("capture-state", status, tone);
-  setBadge("session-badge", status === "Läuft" ? "In Aufnahme" : status, status === "Läuft" ? "hot" : tone);
+              ? "live.checking"
+              : "live.running";
+  const running = status === "live.running";
+  const tone = broken ? "error" : running ? "ok" : "neutral";
+  setBadge("capture-state", t(status), tone);
+  setBadge("session-badge", t(running ? "state.recording" : status), running ? "hot" : tone);
   $("stop-button").disabled = !connected || starting || stopping || stopPending;
   $("file-size").textContent = c.enabled ? size(c.bytes) : "–";
   $("fps").textContent =
@@ -355,26 +387,20 @@ function tick() {
 }
 setInterval(tick, 500);
 function renderRecording(rec) {
-  $("studio-title").textContent = rec.scenario || "Sitzung " + (rec.pseudonym || rec.id);
+  $("studio-title").textContent = rec.scenario || t("live.session", { id: rec.pseudonym || rec.id });
   const started =
     rec.started_at &&
-    new Date(rec.started_at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    new Date(rec.started_at).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
   $("session-meta").textContent = [
-    rec.pseudonym && "Teilnehmer " + rec.pseudonym,
-    started && "Beginn " + started + " Uhr",
+    rec.pseudonym && t("live.participant", { id: rec.pseudonym }),
+    started && t("live.started", { time: started }),
     rec.start_host,
   ]
     .filter(Boolean)
     .join("  ·  ");
   const issues = rec.issues.map((i) => el("div", { class: "issue " + i.level }, i.text));
-  if (state.displays === 1)
-    issues.push(
-      el(
-        "p",
-        { class: "issue" },
-        "Ein Bildschirm angeschlossen. Die Interviewer-Ansicht ist im Aufnahmebild sichtbar.",
-      ),
-    );
+  if (state.displays === 1 && rec.capture.enabled)
+    issues.push(el("p", { class: "issue" }, t("screens.shared")));
   $("issues").replaceChildren(...issues);
   screen(rec, true);
   instruments(rec, true);
@@ -388,18 +414,18 @@ function renderRecording(rec) {
             "li",
             {},
             el("time", {}, clock(e.t)),
-            el("div", {}, el("strong", {}, eventNames[e.type] || e.type), el("small", {}, e.text || "")),
+            el("div", {}, el("strong", {}, eventName(e.type)), el("small", {}, e.text || "")),
           ),
         )
-      : [el("li", { class: "muted" }, "Noch keine Ereignisse.")]),
+      : [el("li", { class: "muted" }, t("live.noEvents"))]),
   );
   if (!$("diagnostics").hidden) {
     $("log").replaceChildren(...rec.log.map((s) => el("li", {}, s)));
     $("diag-stats").textContent = [
-      number(rec.browser.events) + " Ereignisse",
-      (rec.browser.screenshots ?? "–") + " Screenshots",
-      size(rec.disk_free) + " frei",
-      "Sync-Marker " + (rec.sync.shown ? "erfasst" : "ausstehend"),
+      countLabel("diag.events", rec.browser.events),
+      countLabel("diag.shots", rec.browser.screenshots),
+      t("diag.free", { size: size(rec.disk_free) }),
+      t(rec.sync.shown ? "diag.syncShown" : "diag.syncPending"),
     ].join(" · ");
   }
 }
@@ -411,16 +437,64 @@ $("expand").onclick = async () => {
     notice(e.message, "error");
   }
 };
-document.addEventListener("fullscreenchange", () => {
-  const label = document.fullscreenElement ? "Vollbild schließen" : "Vollbild";
+function fullscreenLabel() {
+  const label = document.fullscreenElement ? t("live.exitFullscreen") : t("live.fullscreen");
   $("expand").setAttribute("aria-label", label);
   $("expand").title = label;
-});
+}
+document.addEventListener("fullscreenchange", fullscreenLabel);
 
 function resetForm() {
   form.reset();
+  screenSignature = undefined;
   delete form.pseudonym.dataset.edited;
   delete form.start_url.dataset.edited;
+}
+let recordDisplay, studioDisplay, screenSignature;
+function prepareScreens(p) {
+  const fieldset = $("presenter-screens");
+  const screens = state.screens || [];
+  fieldset.hidden = fieldset.disabled = !p?.consent_types.includes("screen") || state.screens == null;
+  if (fieldset.hidden) return;
+  const primary = screens.find((s) => s.primary) || screens[0];
+  recordDisplay ??= ["primary", "all", undefined].includes(p.display) ? primary?.id : p.display;
+  const other = screens.find((s) => s.id !== recordDisplay);
+  studioDisplay ??= other?.id || recordDisplay;
+  if (other && studioDisplay === recordDisplay) studioDisplay = other.id;
+  const signature = JSON.stringify([language, screens, recordDisplay, studioDisplay, state.managed_window]);
+  if (signature === screenSignature) return;
+  screenSignature = signature;
+  for (const [select, selected] of [
+    [form.record_display, recordDisplay],
+    [form.studio_display, studioDisplay],
+  ]) {
+    const options = screens.map((s) => {
+      const disabled = select === form.studio_display && screens.length > 1 && s.id === recordDisplay;
+      const label =
+        displayName(s.id, s.label) +
+        " · " +
+        s.width +
+        " × " +
+        s.height +
+        (s.primary ? " · " + t("screens.primary") : "");
+      return el("option", { value: s.id, disabled }, label);
+    });
+    const available = screens.some((s) => s.id === selected);
+    if (!available) options.unshift(el("option", { value: "", disabled: true }, t("screens.chooseAgain")));
+    select.replaceChildren(...options);
+    select.value = available ? selected : "";
+  }
+  const target = screens.find((s) => s.id === studioDisplay);
+  $("screen-hint").textContent =
+    !target || !form.record_display.value
+      ? t("screens.changed")
+      : screens.length === 1
+        ? t("screens.extend")
+        : demo
+          ? t("screens.demo")
+          : state.managed_window
+            ? t("screens.managed")
+            : t("screens.manual", { display: displayName(target.id, target.label) });
 }
 function updateForm() {
   const p = state?.prepare;
@@ -436,31 +510,38 @@ function updateForm() {
     (state?.job?.phase === "running"
       ? state.job.message
       : !p?.retention_days
-        ? "Aufbewahrungsdauer in uxrec.toml festlegen."
-        : missing
-          ? "Pseudonym, Referenz und Einwilligungen erforderlich."
-          : "Bereit zur Aufnahme");
+        ? t("setup.retention")
+        : !$("presenter-screens").disabled && (!form.record_display.value || !form.studio_display.value)
+          ? t("setup.missingScreens")
+          : missing
+            ? t("setup.missingConsent")
+            : t("setup.ready"));
 }
 form.oninput = (e) => {
   if (e.target.name) e.target.dataset.edited = "1";
+  if (e.target === form.record_display) {
+    const previous = recordDisplay;
+    recordDisplay = e.target.value;
+    if (studioDisplay === recordDisplay)
+      studioDisplay = state.screens.some((s) => s.id === previous) ? previous : undefined;
+    prepareScreens(state.prepare);
+  } else if (e.target === form.studio_display) {
+    studioDisplay = e.target.value;
+    prepareScreens(state.prepare);
+  }
   updateForm();
 };
 function prepare() {
-  $("studio-title").textContent = "Sitzung vorbereiten";
-  setBadge("session-badge", "Bereit", "neutral");
+  $("studio-title").textContent = t("setup.title");
+  setBadge("session-badge", t("state.ready"), "neutral");
   const p = state.prepare;
-  $("session-meta").textContent = p?.study || "Neue Sitzung";
+  $("session-meta").textContent = p?.study || t("setup.new");
   $("issues").replaceChildren(
-    ...(state.displays === 1
-      ? [
-          el(
-            "p",
-            { class: "issue" },
-            "Ein Bildschirm angeschlossen. Die Interviewer-Ansicht wird mit aufgezeichnet.",
-          ),
-        ]
+    ...(state.displays === 1 && p?.consent_types.includes("screen")
+      ? [el("p", { class: "issue" }, t("screens.shared"))]
       : []),
   );
+  prepareScreens(p);
   if (p) {
     for (const k of ["pseudonym", "start_url"])
       if (!form[k].dataset.edited && document.activeElement !== form[k]) form[k].value = p[k] || "";
@@ -473,7 +554,7 @@ function prepare() {
             "label",
             {},
             el("input", { type: "checkbox", name: "consent", value: type }),
-            " " + (consentNames[type] || type),
+            el("span", { "data-i18n": consentKeys[type] }, t(consentKeys[type] || type)),
           ),
         ),
       );
@@ -484,7 +565,9 @@ function prepare() {
 async function loadSystem(refresh = false) {
   systemLoaded = true;
   try {
+    const requestedLanguage = language;
     const checks = await api("/api/system" + (refresh ? "?refresh=1" : ""));
+    if (requestedLanguage !== language) return;
     $("system-grid").replaceChildren(
       ...checks.map((c) =>
         el(
@@ -510,6 +593,12 @@ form.onsubmit = async (e) => {
       start_url: form.start_url.value.trim(),
       consent_ref: form.consent_ref.value.trim(),
       consent: new FormData(form).getAll("consent"),
+      ...($("presenter-screens").disabled
+        ? {}
+        : {
+            record_display: form.record_display.value,
+            studio_display: form.studio_display.value,
+          }),
     });
     notice("");
     await poll();
@@ -531,10 +620,7 @@ let confirmedStop = null;
 $("stop-button").onclick = () => {
   if (!state?.recording) return;
   stopId = state.recording.id;
-  $("stop-copy").textContent =
-    "Die Sitzung von " +
-    state.recording.pseudonym +
-    " wird gespeichert und steht anschließend unter Aufnahmen bereit.";
+  $("stop-copy").textContent = t("stop.copy", { id: state.recording.pseudonym });
   $("stop-dialog").showModal();
 };
 $("keep").onclick = () => $("stop-dialog").close();
@@ -559,11 +645,11 @@ $("confirm-stop").onclick = async () => {
 
 function render() {
   const rec = state.recording;
-  const study = rec?.study || state.prepare?.study || "Labor";
+  const study = rec?.study || state.prepare?.study || t("nav.lab");
   $("study-name").textContent = $("crumb-study").textContent = study;
   $("study-initial").textContent = study.charAt(0).toUpperCase();
   $("check-button").disabled = !!rec || state.job?.phase === "running";
-  $("check-button").title = rec ? "Nach der laufenden Aufnahme verfügbar" : "";
+  $("check-button").title = rec ? t("diag.availableAfter") : "";
   $("archive-warning").hidden = !state.archive_error;
   $("archive-warning").textContent = state.archive_error || "";
   route();
@@ -578,33 +664,35 @@ function render() {
   }
   if (state.job && state.job.at !== lastJob) {
     const j = state.job;
-    if (j.phase === "failed" || j.kind === "recover") notice(j.message, "error");
+    const jobMessage = () => (state.job?.at === j.at ? state.job.message : j.message);
+    if (j.phase === "failed" || j.kind === "recover") notice(jobMessage, "error");
     else if (j.kind === "stop" && j.phase === "done") {
-      notice("Aufnahme gespeichert · " + j.session);
+      notice(() => t("stop.saved", { id: j.session }));
       if (confirmedStop === j.session) {
         confirmedStop = null;
         location.hash = "archiv";
       }
       loadSessions();
     } else if (j.kind === "check" && j.phase === "done") {
-      notice(j.message);
+      notice(jobMessage);
       loadSystem(true);
     }
     lastJob = j.at;
   }
+  refreshBanner();
   $("machine").textContent = [
     state.machine.host,
     state.displays === 1
-      ? "Ein Bildschirm · Konsole im Bild"
+      ? t("screens.single")
       : state.displays
-        ? state.displays + " Bildschirme"
+        ? t("screens.count", { count: number(state.displays) })
         : null,
   ]
     .filter(Boolean)
     .join(" · ");
   $("connection").replaceChildren(
     el("i", { class: "dot" }),
-    el("span", {}, demo ? "Demo verbunden" : "Konsole verbunden"),
+    el("span", {}, demo ? t("connection.demo") : t("connection.ok")),
   );
   document.querySelector(".app-foot").classList.remove("off");
 }
@@ -612,19 +700,21 @@ async function poll() {
   if (busy) return;
   busy = true;
   try {
+    const requestedLanguage = language;
     const next = await api("/api/state");
+    if (requestedLanguage !== language) return;
     if (state?.recording && !next.recording) {
       resetForm();
       loadSessions();
       const saved = next.latest;
       if (saved?.id === state.recording.id && saved.end_reason !== "stopped") {
         notice(
-          [endReasons[saved.end_reason] || "Sitzung beendet", saved.id].join(" · "),
+          () => [endReason(saved.end_reason) || t("end.generic"), saved.id].join(" · "),
           saved.status === "finished" ? "ok" : "error",
         );
       }
     }
-    if (offline && !state && $("banner").textContent.startsWith("Konsole nicht erreichbar")) notice("");
+    if (offline && !state) notice("");
     state = next;
     offline = false;
     receivedAt = performance.now();
@@ -632,9 +722,9 @@ async function poll() {
   } catch (e) {
     offline = true;
     tick();
-    $("connection").replaceChildren(el("i", { class: "dot" }), el("span", {}, "Verbindung unterbrochen"));
+    $("connection").replaceChildren(el("i", { class: "dot" }), el("span", {}, t("connection.lost")));
     document.querySelector(".app-foot").classList.add("off");
-    if (!state) notice("Konsole nicht erreichbar · " + e.message, "error");
+    if (!state) notice(() => t("connection.error", { error: e.message }), "error");
     else updateForm();
   } finally {
     busy = false;
@@ -642,16 +732,14 @@ async function poll() {
 }
 async function openReview(source, sid) {
   const key = (reviewKey = location.hash);
-  $("review-title").textContent = "Durchsicht";
+  refreshReview = null;
+  $("review-title").textContent = t("nav.review");
   $("review-meta").textContent = "";
-  $("review-body").textContent = "Aufnahme wird geladen …";
+  $("review-body").textContent = t("review.loading");
   try {
     const s = await api("/api/library/" + source + "/" + encodeURIComponent(sid));
     if (key !== reviewKey) return;
     $("review-title").textContent = s.scenario || s.study || s.id;
-    $("review-meta").textContent = [s.id, date(s.started_at), clock(s.duration_ms)]
-      .filter(Boolean)
-      .join(" · ");
     renderReview(s);
   } catch (e) {
     if (key === reviewKey) $("review-body").textContent = e.message;
@@ -668,8 +756,8 @@ function renderReview(s) {
     el(
       "header",
       { class: "card-head" },
-      el("h2", {}, "Ablauf"),
-      el("span", { class: "muted" }, s.timeline.length + " Schritte"),
+      el("h2", { "data-i18n": "review.timeline" }, t("review.timeline")),
+      el("span", { class: "muted" }, countLabel("review.steps", s.timeline.length)),
     ),
   );
   body.replaceChildren(el("div", { class: "review-layout" }, player, stepsPanel));
@@ -680,33 +768,50 @@ function renderReview(s) {
       src: s.video,
       controls: true,
       preload: "metadata",
-      "aria-label": "Zeitlicher Ablauf der Aufnahme",
+      "data-i18n-aria-label": "review.video",
+      "aria-label": t("review.video"),
     });
-  const shot = el("img", { class: "shot", alt: "Screenshot des ausgewählten Schritts", hidden: true });
+  const shot = el("img", {
+    class: "shot",
+    "data-i18n-alt": "review.shot",
+    alt: t("review.shot"),
+    hidden: true,
+  });
   if (video) {
     media.append(video);
     video.onerror = () => {
       video.hidden = true;
-      info.textContent =
-        "Video kann hier nicht abgespielt werden. Vorhandene Screenshots lassen sich über die Schritte öffnen.";
+      info.dataset.i18n = "review.videoError";
+      info.textContent = t("review.videoError");
     };
   }
   media.append(shot);
   shot.onerror = () => {
     shot.hidden = true;
-    info.textContent = "Screenshot nicht verfügbar.";
+    info.dataset.i18n = "review.shotError";
+    info.textContent = t("review.shotError");
   };
-  info.textContent = [
-    s.excerpt ? "Demo-Ausschnitt · 15 Sekunden" : null,
-    (s.counts?.events ?? "–") + " Ereignisse",
-    (s.counts?.screenshots ?? "–") + " Screenshots",
-    s.sync_offset_ms != null ? "Sync " + s.sync_offset_ms + " ms" : "",
-    s.delete_after ? "Aufbewahrung bis " + s.delete_after : "",
-    s.expired ? "Aufbewahrung abgelaufen" : "",
-    s.error || endReasons[s.end_reason],
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  refreshReview = () => {
+    $("review-meta").textContent = [s.id, date(s.started_at), clock(s.duration_ms)]
+      .filter(Boolean)
+      .join(" · ");
+    stepsPanel.querySelector(".muted").textContent = countLabel("review.steps", s.timeline.length);
+    if (info.dataset.i18n || info.dataset.error) return;
+    info.textContent = [
+      s.excerpt ? t("review.excerpt") : null,
+      countLabel("diag.events", s.counts?.events),
+      countLabel("diag.shots", s.counts?.screenshots),
+      s.sync_offset_ms != null ? "Sync " + s.sync_offset_ms + " ms" : "",
+      s.delete_after
+        ? t("review.retention", { date: date(s.delete_after, { dateStyle: "medium", timeZone: "UTC" }) })
+        : "",
+      s.expired ? t("review.expired") : "",
+      s.error || endReason(s.end_reason),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  refreshReview();
   const timeline = el("div", { class: "timeline" });
   const choose = (step, button) => {
     timeline.querySelector(".selected")?.classList.remove("selected");
@@ -725,14 +830,20 @@ function renderReview(s) {
       "button",
       { class: "step" },
       el("time", {}, clock(step.t)),
-      el("b", {}, eventNames[step.type] || step.type || "Schritt"),
+      el(
+        "b",
+        { "data-i18n": eventKeys[step.type] || (!step.type && "review.step") },
+        eventName(step.type) || t("review.step"),
+      ),
       el("span", {}, step.text || ""),
     );
     button.onclick = () => choose(step, button);
     timeline.append(button);
   }
   stepsPanel.append(
-    s.timeline.length ? timeline : el("p", { class: "empty" }, "Keine Schritte aufgezeichnet."),
+    s.timeline.length
+      ? timeline
+      : el("p", { class: "empty", "data-i18n": "review.noSteps" }, t("review.noSteps")),
   );
   if (!video) {
     const first = s.timeline.findIndex((step) => step.image);
@@ -742,16 +853,23 @@ function renderReview(s) {
     const actions = el("div", { class: "review-actions" });
     const process = el(
       "button",
-      { class: "btn", disabled: !!state?.recording || s.status === "processing" },
-      s.status === "processed" ? "Erneut verarbeiten" : "Verarbeiten",
+      {
+        class: "btn",
+        "data-i18n": s.status === "processed" ? "review.reprocess" : "review.process",
+        disabled: !!state?.recording || s.status === "processing",
+      },
+      s.status === "processed" ? t("review.reprocess") : t("review.process"),
     );
     process.onclick = async () => {
       process.disabled = true;
       try {
         await api("/api/sessions/" + encodeURIComponent(s.id) + "/process", {});
-        info.textContent = "Verarbeitung angestoßen.";
+        info.dataset.i18n = "review.processing";
+        info.textContent = t("review.processing");
         await loadSessions();
       } catch (e) {
+        delete info.dataset.i18n;
+        info.dataset.error = "true";
         info.textContent = e.message;
         process.disabled = false;
       }
@@ -765,38 +883,45 @@ function renderReview(s) {
             class: "btn",
             onclick: () =>
               api("/api/sessions/" + encodeURIComponent(s.id) + "/reveal", {}).catch((e) => {
+                delete info.dataset.i18n;
+                info.dataset.error = "true";
                 info.textContent = e.message;
               }),
           },
           icon("folder"),
-          "Ordner öffnen",
+          el("span", { "data-i18n": "review.folder" }, t("review.folder")),
         ),
       );
     player.append(actions);
   }
 }
-if (demo) {
+function renderEnvironment() {
+  if (!demo) {
+    $("environment").textContent = t("nav.interviewer");
+    return;
+  }
+  $("demo-menu")?.remove();
   const menu = el(
     "div",
     { id: "demo-menu", popover: "auto", class: "demo-menu" },
-    el("h3", {}, "Demo steuern"),
+    el("h3", {}, t("demo.controls")),
   );
   for (const [key, label, options] of [
     [
       "mic",
-      "Mikrofon",
+      t("live.mic"),
       [
-        ["normal", "Signal aktiv"],
-        ["quiet", "Stille"],
-        ["lost", "Kein Messwert"],
+        ["normal", t("live.signal")],
+        ["quiet", t("live.silence")],
+        ["lost", t("live.noLevel")],
       ],
     ],
     [
       "recorder",
-      "Aufnahme",
+      t("archive.recording"),
       [
-        ["normal", "Läuft"],
-        ["stalled", "Datei wächst nicht"],
+        ["normal", t("live.running")],
+        ["stalled", t("demo.stalled")],
       ],
     ],
   ]) {
@@ -820,23 +945,52 @@ if (demo) {
         class: "btn",
         onclick: () => {
           demo.adjust("reset");
-          location.href = "/demo";
+          location.reload();
         },
       },
-      "Demo zurücksetzen",
+      t("demo.reset"),
     ),
   );
   document.body.append(menu);
-  $("environment").append(
+  $("environment").replaceChildren(
     el(
       "button",
-      { class: "demo-trigger", popovertarget: "demo-menu", title: "Demo steuern" },
+      { class: "demo-trigger", popovertarget: "demo-menu", title: t("demo.controls") },
       icon("flask"),
-      "Demo-Modus",
+      t("demo.mode"),
     ),
   );
-} else $("environment").textContent = "Interviewer";
-route();
+}
+function showLanguage() {
+  translatePage();
+  refreshBanner();
+  $("language").value = language;
+  collapse(sidebar.classList.contains("collapsed"));
+  fullscreenLabel();
+  renderEnvironment();
+  if (state) {
+    render();
+    if (offline) {
+      $("connection").textContent = t("connection.lost");
+      document.querySelector(".app-foot").classList.add("off");
+      tick();
+    }
+  } else {
+    $("study-name").textContent = $("crumb-study").textContent = t("nav.lab");
+    route();
+  }
+  renderLists();
+  refreshReview?.();
+  if ($("stop-dialog").open && state?.recording)
+    $("stop-copy").textContent = t("stop.copy", { id: state.recording.pseudonym });
+}
+$("language").onchange = (event) => {
+  selectLanguage(event.target.value);
+  systemLoaded = false;
+  showLanguage();
+  poll();
+};
+showLanguage();
 poll();
 loadSessions();
 setInterval(poll, 1000);

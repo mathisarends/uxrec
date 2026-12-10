@@ -33,13 +33,13 @@ The lab machine has two displays, as in a slide tool's presenter mode:
 
 | Display | Shows | Recorded |
 | --- | --- | --- |
-| 1, participant | The session's Chrome, nothing else | Yes |
-| 2, moderator | The console | No |
+| Participant's selected display | The session's Chrome | Yes |
+| Moderator's selected display | The console | No |
 
-- `uxrec ui` opens the console as its own app window on display 2. It is a separate browser instance, never a tab in the session's Chrome, which is attached through CDP and records every tab.
-- On start, the recorder places the session's Chrome on display 1 before it maximizes or goes full screen.
-- The console requires `display = "primary"` and display 1 to be the primary display. With `display = "all"` it refuses to start a session, because it would appear in the video.
-- With a single display, the console runs only on another device (see below).
+- On a Windows extended desktop, the setup lists the connected displays by number and resolution. Either display can take either role. Changing the participant display also changes the moderator display when the two would coincide.
+- Electron and the dedicated `uxrec ui` window move to the selected moderator display before the recorder launches. With `--no-window`, the moderator moves their regular browser window there manually.
+- The recorder positions the participant's Chrome before capturing the full physical rectangle of the selected display. The live preview names that display. Disconnecting a selected monitor or moving the capture rectangle ends the session.
+- A single display is supported with a warning that the console may appear in the video.
 
 ### Shared mouse and keyboard
 
@@ -51,6 +51,10 @@ Both displays belong to one machine: one pointer, one keyboard focus. A moderato
 - Notes need typing. They are written on a second device: the same console page opened on the moderator's laptop, tablet or phone (`uxrec ui --lan`, like a slide tool's remote presenter mode). Both views show the same live state.
 
 ## Screens
+
+The interviewer can switch between German and English in the top bar during
+setup, recording and review. Study names, participant activity and media retain
+their original language.
 
 ### 1. Prepare
 
@@ -116,4 +120,3 @@ sessions/<session-id>/
 - Tasks in the shared step schema: does each step get a `task` field, or does post-processing split `steps.jsonl` per task? The schema is shared with agent runs and scrubline.
 - Does the console only read `uxrec.toml`, or also edit studies and tasks?
 - Frontend stack: plain HTML and JavaScript, or a small framework built at release time?
-- UI language: German, English, or both?

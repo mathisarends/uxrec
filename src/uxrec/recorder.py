@@ -39,6 +39,7 @@ from uxrec.session import (
     utc_now_iso,
     write_json,
 )
+from uxrec.ui.display import Monitor, monitors, move_to_monitor
 from uxrec.window import bring_to_front
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ class Recorder:
         self.capture: Capture | None = None
         self._client: CdpClient | None = None
         self._stopped = False
+        self._display: Monitor | None = None
 
     # --- Start ----------------------------------------------------------------------
 
@@ -107,9 +109,27 @@ class Recorder:
 
     async def _start(self) -> None:
         config = self.config
+        if config.capture and config.display not in ("primary", "all"):
+            available = monitors()
+            self._display = next((m for m in available if m.device == config.display), None)
+            if self._display is None:
+                raise CaptureError(f"Aufnahmebildschirm {config.display} ist nicht angeschlossen")
+            if not self._displays_available(available):
+                raise CaptureError("Der Interviewer-Bildschirm ist nicht mehr angeschlossen")
         self.chrome = await launch_chrome(
             executable=config.chrome, window=config.window, headless=config.headless
         )
+        if self._display and not config.headless:
+            moved = await asyncio.to_thread(
+                move_to_monitor,
+                self.chrome.pid,
+                self._display,
+                fullscreen=config.window in ("fullscreen", "kiosk"),
+            )
+            if not moved:
+                raise CaptureError(
+                    "Teilnehmerfenster konnte nicht auf den Aufnahmebildschirm wechseln"
+                )
         self._client = CdpClient(self.chrome.ws_url, default_timeout_seconds=15.0)
         await self._client.connect()
         chrome_version = (await self._client.browser.get_version()).product
@@ -168,7 +188,14 @@ class Recorder:
         mic = (config.mic or default_microphone(config.ffmpeg)) if config.audio else None
 
         attempts: list[tuple[Grabber, Region | None]]
-        if sys.platform != "win32":
+        if self._display:
+            screen = self._display
+            if not self._displays_available(monitors()):
+                raise CaptureError("Die Bildschirmaufteilung hat sich seit der Auswahl geändert")
+            # Win32 device names and DXGI output indices use different enumerations.
+            # Explicit selections use the monitor's full physical desktop rectangle.
+            attempts = [("gdigrab", Region(screen.x, screen.y, screen.width, screen.height))]
+        elif sys.platform != "win32":
             attempts = [("gdigrab", None)]
         elif config.display == "all":
             attempts = [("gdigrab", None)]
@@ -214,6 +241,8 @@ class Recorder:
             }
             if sys.platform == "win32":
                 info["grabber"] = grabber
+            if self._display:
+                info["display_label"] = self._display.label
             return info
         assert failure is not None
         raise failure
@@ -230,6 +259,8 @@ class Recorder:
         }
         if self.capture is not None:
             waits[asyncio.create_task(self.capture.wait())] = "capture_exited"
+        if self._display:
+            waits[asyncio.create_task(self._wait_for_display_change())] = "display_changed"
         try:
             done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -238,6 +269,17 @@ class Recorder:
         # A stop request wins over whatever else ended at the same moment.
         reasons = {waits[task] for task in done}
         return "stopped" if "stopped" in reasons else sorted(reasons)[0]
+
+    def _displays_available(self, available: list[Monitor]) -> bool:
+        studio = self.config.studio_display
+        return self._display in available and (
+            studio is None or any(m.device == studio for m in available)
+        )
+
+    async def _wait_for_display_change(self) -> None:
+        # Windows can move the studio onto the captured display after a disconnect.
+        while self._displays_available(await asyncio.to_thread(monitors)):
+            await asyncio.sleep(1)
 
     # --- Stop -----------------------------------------------------------------------
 

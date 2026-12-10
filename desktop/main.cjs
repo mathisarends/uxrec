@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, screen } = require("electron");
+const { app, BrowserWindow, dialog, screen, session } = require("electron");
 const { spawn } = require("node:child_process");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
@@ -6,6 +6,19 @@ const readline = require("node:readline");
 
 let server;
 let quitting = false;
+
+async function showStudioError(key, detail) {
+  const cookies = await session.defaultSession.cookies.get({
+    url: "http://127.0.0.1/",
+    name: "labrec_language",
+  });
+  const languages = [cookies[0]?.value, ...app.getPreferredSystemLanguages()];
+  const language =
+    languages.map((tag) => tag?.toLowerCase().split("-")[0]).find((tag) => tag === "de" || tag === "en") ||
+    "de";
+  const messages = require(`../src/uxrec/ui/static/locales/${language}.json`);
+  dialog.showErrorBox("Labrec", messages[key] + "\n" + detail);
+}
 
 app.whenReady().then(() => {
   const root = path.join(__dirname, "..");
@@ -17,7 +30,7 @@ app.whenReady().then(() => {
     {
       cwd: root,
       windowsHide: true,
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      env: { ...process.env, PYTHONUNBUFFERED: "1", UXREC_STUDIO_PID: String(process.pid) },
       stdio: ["pipe", "pipe", "pipe"],
     },
   );
@@ -25,16 +38,13 @@ app.whenReady().then(() => {
   server.stderr.on("data", (chunk) => {
     diagnostics = (diagnostics + chunk).slice(-2000);
   });
-  server.on("error", (err) => {
-    dialog.showErrorBox(
-      "Labrec",
-      "Der Recorder konnte nicht starten. Bitte zuerst uv sync ausführen.\n" + err.message,
-    );
+  server.on("error", async (err) => {
+    await showStudioError("desktop.startError", err.message);
     app.quit();
   });
-  server.on("exit", () => {
+  server.on("exit", async () => {
     if (!quitting) {
-      dialog.showErrorBox("Labrec", "Der Konsolenserver wurde beendet.\n" + diagnostics);
+      await showStudioError("desktop.exit", diagnostics);
       app.quit();
     }
   });

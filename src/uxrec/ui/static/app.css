@@ -293,6 +293,15 @@ nav,
   color: var(--text-muted);
   white-space: nowrap;
 }
+#language {
+  flex: none;
+  padding: 3px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
 main {
   padding: var(--space-6);
   max-width: 1960px;
@@ -717,6 +726,7 @@ main {
   font-size: var(--text-xs);
 }
 .fields input,
+.fields select,
 .demo-menu select {
   width: 100%;
   height: var(--control-height-md);
@@ -725,6 +735,14 @@ main {
   border-radius: var(--radius-md);
   color: var(--text-primary);
   background: var(--bg-inset);
+}
+.display-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#screen-hint {
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
 }
 .prepare fieldset {
   margin: var(--space-5) 0;

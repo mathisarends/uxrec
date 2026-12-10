@@ -109,12 +109,14 @@ def console(tmp_path, monkeypatch):
     server.shutdown()
 
 
-def call(url, path, token=None, body=None, host=None):
+def call(url, path, token=None, body=None, host=None, language=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["X-Uxrec-Token"] = token
     if host:
         headers["Host"] = host
+    if language:
+        headers["Accept-Language"] = language
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url + path.lstrip("/"), data=data, headers=headers)
     try:
@@ -135,6 +137,28 @@ def test_the_api_refuses_foreign_host_names(console):
     url, token, _ = console
 
     assert call(url, "/api/state", token, host="evil.example:8765")[0] == 403
+
+
+def test_studio_localizes_cached_checks_for_each_request(console, monkeypatch):
+    url, token, _ = console
+    monkeypatch.setattr(
+        state,
+        "system_checks",
+        lambda *_: [state._microphone_check(Config(audio=False))],
+    )
+    for language, title in [("de-DE", "Mikrofon"), ("en-US", "Microphone"), ("de", "Mikrofon")]:
+        status, checks = call(url, "/api/system", token, language=language)
+        assert status == 200 and checks[0]["title"] == title
+
+
+def test_catalogs_share_keys_and_placeholders(console):
+    import re
+
+    url, _, _ = console
+    de, en = [call(url, f"/locales/{lang}.json")[1] for lang in ("de", "en")]
+    assert de.keys() == en.keys()
+    for key in de:
+        assert set(re.findall(r"{(\w+)}", de[key])) == set(re.findall(r"{(\w+)}", en[key])), key
 
 
 def test_the_state_suggests_the_next_participant(console):

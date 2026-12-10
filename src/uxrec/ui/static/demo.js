@@ -1,7 +1,14 @@
+import { t } from "./i18n.js";
+
 // All demo actions stay in this tab, including stopping and starting a session.
-const key = "labrec.demo.v2";
+const setup = new URLSearchParams(location.search).get("setup") === "1";
+const key = "labrec.demo.v2" + (setup ? ".setup" : "");
 const initialTime = Date.now();
 const study = "Reisebuchung";
+const screens = [
+  { id: "DISPLAY1", label: "Bildschirm 1", width: 1920, height: 1080, primary: true },
+  { id: "DISPLAY2", label: "Bildschirm 2", width: 2560, height: 1440, primary: false },
+];
 const actions = ["Zugverbindung finden", "Fahrtdetails prüfen", "Reise merken"];
 const archived = actions.map((scenario, i) => {
   const started = new Date();
@@ -26,13 +33,15 @@ const archived = actions.map((scenario, i) => {
 function fresh() {
   return {
     recordings: structuredClone(archived),
-    current: {
-      id: "demo-P08",
-      pseudonym: "P08",
-      study,
-      scenario: actions[0],
-      started: Date.now() - 504000,
-    },
+    current: setup
+      ? null
+      : {
+          id: "demo-P08",
+          pseudonym: "P08",
+          study,
+          scenario: actions[0],
+          started: Date.now() - 504000,
+        },
     mic: "normal",
     recorder: "normal",
     job: null,
@@ -87,6 +96,8 @@ function live() {
     preview: { at: (now - (stalled ? 9000 : 0)) / 1000 },
     capture: {
       enabled: true,
+      display: c.record_display || screens[0].id,
+      display_label: (screens.find((s) => s.id === c.record_display) || screens[0]).label,
       alive: true,
       audio: true,
       mic: "Scarlett Solo · USB Audio",
@@ -109,17 +120,19 @@ function live() {
     },
     sync: { shown: true },
     disk_free: 182 * 1024 ** 3,
-    log: ["Chrome verbunden", "Bildschirm und Mikrofon werden aufgezeichnet"],
-    issues: stalled ? [{ level: "error", text: "Die Aufnahmedatei wächst seit 9 Sekunden nicht mehr." }] : [],
+    log: [t("demo.chromeLog"), t("demo.captureLog")],
+    issues: stalled ? [{ level: "error", text: t("demo.stalledIssue") }] : [],
   };
 }
 export async function request(path, body) {
   if (path === "/api/state")
     return {
       machine: { host: "Studio 01" },
-      displays: 2,
+      displays: screens.length,
+      screens,
+      managed_window: true,
       recording: live(),
-      job: data.job,
+      job: data.job?.kind === "check" ? { ...data.job, message: t("demo.syncDone") } : data.job,
       processing: [],
       prepare: {
         study,
@@ -137,12 +150,12 @@ export async function request(path, body) {
   if (path === "/api/sessions") return data.recordings;
   if (path.startsWith("/api/library/")) {
     const s = data.recordings.find((r) => r.id === path.split("/").pop());
-    if (!s) throw Error("Demo-Aufnahme nicht gefunden");
+    if (!s) throw Error(t("demo.notFound"));
     return { ...s, video: "/demo-reise.mp4", timeline, excerpt: true };
   }
   if (path === "/api/stop") {
     const c = data.current;
-    if (!c || body.session !== c.id) throw Error("Die aktive Sitzung hat gewechselt.");
+    if (!c || body.session !== c.id) throw Error(t("demo.sessionChanged"));
     data.recordings.unshift({
       ...c,
       source: "local",
@@ -157,19 +170,24 @@ export async function request(path, body) {
     data.current = {
       id: "demo-" + Date.now(),
       pseudonym: body.pseudonym,
+      record_display: body.record_display,
       started: Date.now(),
       study,
       scenario: actions[0],
     };
     data.job = { kind: "start", phase: "done", at: Date.now(), session: data.current.id };
   } else if (path.startsWith("/api/system")) {
-    return ["Mikrofon", "Bildschirm", "Speicher"].map((title) => ({ title, value: "Bereit", status: "ok" }));
+    return [t("live.mic"), t("consent.screen"), t("demo.storage")].map((title) => ({
+      title,
+      value: t("state.ready"),
+      status: "ok",
+    }));
   } else if (path === "/api/check") {
-    data.job = { kind: "check", phase: "done", at: Date.now(), message: "Synchronisation geprüft · 14 ms" };
+    data.job = { kind: "check", phase: "done", at: Date.now() };
   } else if (path.endsWith("/process")) {
     const item = data.recordings.find((s) => s.id === path.split("/")[3]);
     if (item) item.status = "processed";
-  } else throw Error("Unbekannte Demo-Aktion");
+  } else throw Error(t("demo.unknown"));
   save();
   return {};
 }

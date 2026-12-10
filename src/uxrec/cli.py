@@ -332,10 +332,13 @@ def _ui(arguments: argparse.Namespace) -> int:
         if not arguments.no_window:
             opened = time.monotonic()
             window = open_console_window(url, arguments.chrome)
-            while window.poll() is None:
-                time.sleep(0.5)
-            if time.monotonic() - opened > 5:
-                return 0
+            if window.poll() is None:
+                server.RequestHandlerClass.console.window_pid = window.pid
+                while window.poll() is None:
+                    time.sleep(0.5)
+                server.RequestHandlerClass.console.window_pid = None
+                if time.monotonic() - opened > 5:
+                    return 0
             # Chrome handed the window to a console instance that was already open.
         _say("Serving until Ctrl+C.")
         if arguments.parent_stdin:
@@ -377,7 +380,7 @@ def _add_start(commands: Any) -> None:
     )
     capture.add_argument("--webcam", help="camera name; off unless given")
     capture.add_argument("--fps", type=int, help="video frame rate (default 30)")
-    capture.add_argument("--display", choices=["primary", "all"], help="displays to record")
+    capture.add_argument("--display", help="primary, all or a Windows display name (e.g. DISPLAY2)")
     capture.add_argument("--ffmpeg", help="path of the ffmpeg executable")
 
     browser = start.add_argument_group("browser recording")

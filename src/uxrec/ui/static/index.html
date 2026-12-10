@@ -15,25 +15,50 @@
         <a class="brand" href="#studio" aria-label="Labrec"><img src="/favicon.svg" alt="" /><b>labrec</b></a>
         <div class="study">
           <span class="study-initial" id="study-initial">L</span>
-          <div class="sidebar-label"><small>Aktive Studie</small><strong id="study-name">Labor</strong></div>
+          <div class="sidebar-label">
+            <small data-i18n="nav.study">Aktive Studie</small><strong id="study-name">Labor</strong>
+          </div>
         </div>
-        <nav aria-label="Arbeitsbereich">
-          <a class="nav" href="#studio" data-view="studio" title="Live-Ansicht" aria-label="Live-Ansicht"
+        <nav data-i18n-aria-label="nav.workspace" aria-label="Arbeitsbereich">
+          <a
+            class="nav"
+            href="#studio"
+            data-view="studio"
+            data-i18n-title="nav.studio"
+            title="Live-Ansicht"
+            data-i18n-aria-label="nav.studio"
+            aria-label="Live-Ansicht"
             ><svg class="icon" aria-hidden="true"><use href="/icons.svg#studio" /></svg
-            ><span class="sidebar-label">Live-Ansicht</span></a
+            ><span class="sidebar-label" data-i18n="nav.studio">Live-Ansicht</span></a
           >
-          <a class="nav" href="#archiv" data-view="archiv" title="Aufnahmen" aria-label="Aufnahmen"
+          <a
+            class="nav"
+            href="#archiv"
+            data-view="archiv"
+            data-i18n-title="nav.archive"
+            title="Aufnahmen"
+            data-i18n-aria-label="nav.archive"
+            aria-label="Aufnahmen"
             ><svg class="icon" aria-hidden="true"><use href="/icons.svg#library" /></svg
-            ><span class="sidebar-label">Aufnahmen</span
+            ><span class="sidebar-label" data-i18n="nav.archive">Aufnahmen</span
             ><span class="nav-count sidebar-label" id="archive-count"></span
           ></a>
         </nav>
         <footer class="sidebar-foot">
-          <a class="nav" href="#diagnose" data-view="diagnose" title="Diagnose" aria-label="Diagnose"
+          <a
+            class="nav"
+            href="#diagnose"
+            data-view="diagnose"
+            data-i18n-title="nav.diagnostics"
+            title="Diagnose"
+            data-i18n-aria-label="nav.diagnostics"
+            aria-label="Diagnose"
             ><svg class="icon" aria-hidden="true"><use href="/icons.svg#sliders" /></svg
-            ><span class="sidebar-label">Diagnose</span></a
+            ><span class="sidebar-label" data-i18n="nav.diagnostics">Diagnose</span></a
           >
-          <div class="app-foot" id="connection"><i class="dot"></i><span>Verbinde …</span></div>
+          <div class="app-foot" id="connection">
+            <i class="dot"></i><span data-i18n="connection.wait">Verbinde …</span>
+          </div>
         </footer>
       </aside>
       <div class="main-col">
@@ -47,9 +72,14 @@
             <svg class="icon" aria-hidden="true"><use href="/icons.svg#sidebar" /></svg>
           </button>
           <div class="crumb">
-            <span id="crumb-study">Labor</span><i>/</i><span id="crumb">Live-Ansicht</span>
+            <span id="crumb-study">Labor</span><i>/</i
+            ><span id="crumb"><span data-i18n="nav.studio">Live-Ansicht</span></span>
           </div>
           <div id="environment"></div>
+          <select id="language" data-i18n-aria-label="nav.language" aria-label="Sprache">
+            <option value="de" lang="de">Deutsch</option>
+            <option value="en" lang="en">English</option>
+          </select>
         </header>
         <main>
           <div id="banner" class="notice" role="status" hidden></div>
@@ -57,13 +87,14 @@
             <div class="page-head">
               <div>
                 <div class="title-row">
-                  <h1 id="studio-title">Sitzung vorbereiten</h1>
+                  <h1 id="studio-title"><span data-i18n="setup.title">Sitzung vorbereiten</span></h1>
                   <span id="session-badge"></span>
                 </div>
                 <p class="subtitle" id="session-meta"></p>
               </div>
               <button class="btn stop" id="stop-button" hidden>
-                <svg class="icon" aria-hidden="true"><use href="/icons.svg#stop" /></svg> Aufnahme beenden
+                <svg class="icon" aria-hidden="true"><use href="/icons.svg#stop" /></svg>
+                <span data-i18n="stop.button">Aufnahme beenden</span>
               </button>
             </div>
             <div id="issues" aria-live="polite"></div>
@@ -72,11 +103,18 @@
                 <header class="card-head">
                   <div class="heading">
                     <svg class="icon" aria-hidden="true"><use href="/icons.svg#monitor" /></svg>
-                    <h2>Teilnehmerbildschirm</h2>
+                    <h2 data-i18n="live.screen">Teilnehmerbildschirm</h2>
                   </div>
                   <div class="screen-tools">
                     <span id="screen-status"></span
-                    ><button class="icon-btn" id="expand" title="Vollbild" aria-label="Vollbild">
+                    ><button
+                      class="icon-btn"
+                      id="expand"
+                      data-i18n-title="live.fullscreen"
+                      title="Vollbild"
+                      data-i18n-aria-label="live.fullscreen"
+                      aria-label="Vollbild"
+                    >
                       <svg class="icon" aria-hidden="true"><use href="/icons.svg#expand" /></svg>
                     </button>
                   </div>
@@ -84,30 +122,32 @@
                 <div class="screen-content" id="screen-content"></div>
                 <footer class="screen-foot">
                   <span
-                    ><svg class="icon" aria-hidden="true"><use href="/icons.svg#monitor" /></svg> Primärer
-                    Bildschirm</span
-                  ><span id="screen-detail">Warte auf Bild …</span>
+                    ><svg class="icon" aria-hidden="true"><use href="/icons.svg#monitor" /></svg>
+                    <span id="record-screen-label"
+                      ><span data-i18n="live.screen">Teilnehmerbildschirm</span></span
+                    ></span
+                  ><span id="screen-detail"><span data-i18n="live.waitImage">Warte auf Bild …</span></span>
                 </footer>
               </article>
-              <aside class="inspector card" aria-label="Aufnahmesignale">
+              <aside class="inspector card" data-i18n-aria-label="live.signals" aria-label="Aufnahmesignale">
                 <section>
                   <header class="instrument-head">
-                    <h2>Aufzeichnung</h2>
+                    <h2 data-i18n="live.capture">Aufzeichnung</h2>
                     <span id="capture-state"></span>
                   </header>
                   <time id="timer" class="timer">00:00:00</time>
                   <dl class="metrics">
-                    <dt>Dateigröße</dt>
+                    <dt data-i18n="live.fileSize">Dateigröße</dt>
                     <dd id="file-size">–</dd>
-                    <dt>Schreibrate</dt>
+                    <dt data-i18n="live.writeRate">Schreibrate</dt>
                     <dd id="file-rate">–</dd>
-                    <dt>Bildrate</dt>
+                    <dt data-i18n="live.frameRate">Bildrate</dt>
                     <dd id="fps">–</dd>
                   </dl>
                 </section>
                 <section>
                   <header class="instrument-head">
-                    <h2>Mikrofon</h2>
+                    <h2 data-i18n="live.mic">Mikrofon</h2>
                     <span id="mic-state"></span>
                   </header>
                   <div class="device" id="mic-name"></div>
@@ -116,13 +156,13 @@
                     <span>−60</span><span>−30</span><span>0</span>
                   </div>
                   <dl class="metrics">
-                    <dt>Spitzenpegel</dt>
+                    <dt data-i18n="live.peak">Spitzenpegel</dt>
                     <dd id="level">– dBFS</dd>
                   </dl>
                 </section>
                 <section>
                   <header class="instrument-head">
-                    <h2>Browseraktivität</h2>
+                    <h2 data-i18n="live.activity">Browseraktivität</h2>
                     <span class="muted" id="event-count"></span>
                   </header>
                   <ol class="activity" id="activity"></ol>
@@ -133,26 +173,44 @@
               <form id="start-form" class="card prepare" autocomplete="off">
                 <div class="fields">
                   <label
-                    >Pseudonym<input
+                    ><span data-i18n="setup.pseudonym">Pseudonym</span
+                    ><input
                       name="pseudonym"
                       required
                       maxlength="32"
                       pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}"
                   /></label>
-                  <label>Startseite<input name="start_url" placeholder="chrome://newtab/" /></label
+                  <label
+                    ><span data-i18n="setup.url">Startseite</span
+                    ><input name="start_url" placeholder="chrome://newtab/" /></label
                   ><label
-                    >Einwilligungsreferenz<input name="consent_ref" required placeholder="CF-2026-001"
+                    ><span data-i18n="setup.reference">Einwilligungsreferenz</span
+                    ><input name="consent_ref" required placeholder="CF-2026-001"
                   /></label>
                 </div>
+                <fieldset id="presenter-screens" hidden disabled>
+                  <legend data-i18n="screens.layout">Bildschirmaufteilung</legend>
+                  <div class="fields display-fields">
+                    <label
+                      ><span data-i18n="screens.source">Teilnehmer · Aufnahme</span
+                      ><select name="record_display" required></select
+                    ></label>
+                    <label
+                      ><span data-i18n="screens.studio">Interviewer · Testübersicht</span
+                      ><select name="studio_display" required></select
+                    ></label>
+                  </div>
+                  <p id="screen-hint"></p>
+                </fieldset>
                 <fieldset>
-                  <legend>Einwilligung erteilt für</legend>
+                  <legend data-i18n="setup.consent">Einwilligung erteilt für</legend>
                   <div id="consent-boxes"></div>
                 </fieldset>
                 <div class="form-actions">
                   <span id="prepare-msg"></span
                   ><button class="btn primary" id="start-button" disabled>
-                    <svg class="icon" aria-hidden="true"><use href="/icons.svg#record" /></svg> Aufnahme
-                    starten
+                    <svg class="icon" aria-hidden="true"><use href="/icons.svg#record" /></svg>
+                    <span data-i18n="setup.start">Aufnahme starten</span>
                   </button>
                 </div>
               </form>
@@ -161,7 +219,7 @@
           <section id="archive" hidden>
             <div class="page-head">
               <div class="title-row">
-                <h1>Aufnahmen</h1>
+                <h1 data-i18n="nav.archive">Aufnahmen</h1>
                 <span class="muted" id="library-total"></span>
               </div>
               <label class="search"
@@ -169,7 +227,9 @@
                 ><input
                   type="search"
                   id="search"
+                  data-i18n-placeholder="archive.search"
                   placeholder="Sitzung suchen"
+                  data-i18n-aria-label="archive.searchLabel"
                   aria-label="Aufnahmen durchsuchen"
               /></label>
             </div>
@@ -179,27 +239,29 @@
           <section id="review" hidden>
             <div class="page-head">
               <div>
-                <h1 id="review-title">Durchsicht</h1>
+                <h1 id="review-title"><span data-i18n="nav.review">Durchsicht</span></h1>
                 <p class="subtitle" id="review-meta"></p>
               </div>
-              <a class="btn" href="#archiv">Zur Übersicht</a>
+              <a class="btn" href="#archiv" data-i18n="nav.back">Zur Übersicht</a>
             </div>
             <div id="review-body"></div>
           </section>
           <section id="diagnostics" hidden>
             <div class="page-head">
               <div>
-                <h1>Diagnose</h1>
+                <h1 data-i18n="nav.diagnostics">Diagnose</h1>
                 <p class="subtitle" id="machine"></p>
               </div>
-              <button id="check-button" class="btn">Synchronisation prüfen</button>
+              <button id="check-button" class="btn">
+                <span data-i18n="diag.check">Synchronisation prüfen</span>
+              </button>
             </div>
             <div class="card diagnostic">
-              <header class="card-head"><h2>Systemcheck</h2></header>
+              <header class="card-head"><h2 data-i18n="diag.system">Systemcheck</h2></header>
               <div id="system-grid"></div>
             </div>
             <div class="card diagnostic" id="live-diagnostics" hidden>
-              <header class="card-head"><h2>Recorder-Protokoll</h2></header>
+              <header class="card-head"><h2 data-i18n="diag.log">Recorder-Protokoll</h2></header>
               <ol id="log"></ol>
               <p id="diag-stats"></p>
             </div>
@@ -209,12 +271,13 @@
     </div>
     <dialog id="stop-dialog" aria-labelledby="stop-title">
       <div class="dialog-body">
-        <h2 id="stop-title">Aufnahme beenden?</h2>
+        <h2 id="stop-title"><span data-i18n="stop.title">Aufnahme beenden?</span></h2>
         <p id="stop-copy"></p>
         <div class="dialog-actions">
-          <button class="btn" id="keep" autofocus>Weiter aufnehmen</button
+          <button class="btn" id="keep" autofocus><span data-i18n="stop.keep">Weiter aufnehmen</span></button
           ><button class="btn stop" id="confirm-stop">
-            <svg class="icon" aria-hidden="true"><use href="/icons.svg#stop" /></svg> Beenden &amp; speichern
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#stop" /></svg>
+            <span data-i18n="stop.save">Beenden &amp; speichern</span>
           </button>
         </div>
       </div>

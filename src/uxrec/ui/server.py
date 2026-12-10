@@ -39,7 +39,8 @@ from uxrec.chrome import ChromeError
 from uxrec.config import Config, ConfigError, build_config
 from uxrec.session import SessionError, SessionPaths, find_session, read_json
 from uxrec.ui import library, state
-from uxrec.ui.display import monitors
+from uxrec.ui.display import monitors, move_to_monitor
+from uxrec.ui.i18n import Message, localized
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +70,8 @@ class Console:
         self._job: dict[str, Any] | None = None
         self._processing: dict[str, subprocess.Popen[bytes]] = {}
         self._system: tuple[float, list[dict[str, Any]]] | None = None
-        displays = monitors()
-        self.display_count = len(displays) or None
+        studio_pid = os.environ.get("UXREC_STUDIO_PID", "")
+        self.window_pid = int(studio_pid) if studio_pid.isdecimal() else None
 
     # --- Reading --------------------------------------------------------------------
 
@@ -83,7 +84,7 @@ class Console:
         if active is None or control.is_recording(active):
             return active
         paths = control.recover(self.sessions_dir, active)
-        self._set_job("recover", "done", f"The recorder of {paths.id} had died; session closed.")
+        self._set_job("recover", "done", Message("job.recover", id=paths.id))
         return None
 
     def view(self) -> dict[str, Any]:
@@ -110,10 +111,24 @@ class Console:
             except ConfigError as error:
                 prepare, config_error = None, str(error)
 
+            displays = monitors()
             return {
                 "version": __version__,
                 "machine": {"host": socket.gethostname(), "address": self.address},
-                "displays": self.display_count,
+                "displays": len(displays) or None,
+                "screens": [
+                    {
+                        "id": m.device,
+                        "label": m.label,
+                        "width": m.width,
+                        "height": m.height,
+                        "primary": m.primary,
+                    }
+                    for m in displays
+                ]
+                if displays or sys.platform == "win32"
+                else None,
+                "managed_window": self.window_pid is not None,
                 "sessions_dir": str(self.sessions_dir),
                 "archive_error": self.archive_error,
                 "prepare": prepare,
@@ -133,7 +148,9 @@ class Console:
         try:
             checks = state.system_checks(self.config(), self.sessions_dir)
         except ConfigError as error:
-            checks = [state._check("config", "uxrec.toml", "error", "invalid", str(error))]
+            checks = [
+                state._check("config", "uxrec.toml", "error", Message("system.invalid"), str(error))
+            ]
         self._system = (time.monotonic(), checks)
         return checks
 
@@ -148,7 +165,7 @@ class Console:
             except OSError:
                 if source != "archive":
                     raise
-                self.archive_error = "Das eingebundene Archiv ist nicht erreichbar."
+                self.archive_error = Message("error.archive", default_lang="de")
                 continue
             if source == "archive":
                 self.archive_error = None
@@ -173,9 +190,9 @@ class Console:
     def start(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             if self._busy():
-                raise ApiError(f"busy: {self._job['kind']}", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.busy"), HTTPStatus.CONFLICT)
             if self._active() is not None:
-                raise ApiError("a session is already recording", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.recording"), HTTPStatus.CONFLICT)
 
             config = self.config(
                 pseudonym=(body.get("pseudonym") or "").strip() or None,
@@ -184,28 +201,45 @@ class Console:
             )
             missing = [t for t in config.consent_data_types() if t not in body.get("consent", [])]
             if missing:
-                raise ApiError(f"consent missing for: {', '.join(missing)}")
+                raise ApiError(Message("error.consent", types=", ".join(missing)))
+            source_id, studio_id = body.get("record_display"), body.get("studio_display")
+            if source_id is not None or studio_id is not None:
+                config.validate()
+                available = monitors()
+                source = next((m for m in available if m.device == source_id), None)
+                studio = next((m for m in available if m.device == studio_id), None)
+                if not source or not config.capture:
+                    raise ApiError(Message("error.source", default_lang="de"))
+                if studio_id is not None and not studio:
+                    raise ApiError(Message("error.target", default_lang="de"))
+                if len(available) > 1 and (not studio or studio == source):
+                    raise ApiError(Message("error.sameDisplay", default_lang="de"))
+                if (
+                    studio
+                    and studio != source
+                    and self.window_pid
+                    and not move_to_monitor(self.window_pid, studio)
+                ):
+                    raise ApiError(Message("error.moveStudio", default_lang="de"))
+                config.display = source.device
+                config.studio_display = studio.device if studio else None
             if config.display == "all":
-                raise ApiError(
-                    'display = "all" would record this console; set [capture] display = "primary"'
-                )
+                raise ApiError(Message("error.all"))
             paths = control.prepare_session(self.sessions_dir, config)
             process = control.spawn_recorder(paths, self.sessions_dir)
-            self._set_job(
-                "start", "running", "Opening Chrome and starting the capture", session=paths.id
-            )
+            self._set_job("start", "running", Message("job.start"), session=paths.id)
 
         def wait() -> None:
             meta = control.wait_for_recording(paths, process)
             with self._lock:
                 if meta["status"] == "recording":
-                    self._set_job("start", "done", "Recording", session=paths.id)
+                    self._set_job("start", "done", Message("state.recording"), session=paths.id)
                 else:
                     reason = meta.get("error", meta["status"])
                     self._set_job(
                         "start",
                         "failed",
-                        f"The recording did not start: {reason}",
+                        Message("job.startFailed", reason=reason),
                         session=paths.id,
                     )
 
@@ -216,14 +250,12 @@ class Console:
         with self._lock:
             active = self._active()
             if active is None:
-                raise ApiError("no session is recording", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.noRecording"), HTTPStatus.CONFLICT)
             if expected and expected != active["session"]:
-                raise ApiError("Die aktive Sitzung hat gewechselt", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.changed"), HTTPStatus.CONFLICT)
             if self._busy():
-                raise ApiError("Eine Aktion wird bereits ausgeführt", HTTPStatus.CONFLICT)
-            self._set_job(
-                "stop", "running", "Stopping and closing Chrome", session=active["session"]
-            )
+                raise ApiError(Message("error.busy"), HTTPStatus.CONFLICT)
+            self._set_job("stop", "running", Message("job.stop"), session=active["session"])
 
         def work() -> None:
             stopped = control.request_stop(self.sessions_dir, active)
@@ -232,12 +264,12 @@ class Console:
                     control.recover(self.sessions_dir, active)
                     stopped = True
                 if stopped:
-                    self._set_job("stop", "done", "Session saved", session=active["session"])
+                    self._set_job("stop", "done", Message("job.saved"), session=active["session"])
                 else:
                     self._set_job(
                         "stop",
                         "failed",
-                        "The recorder did not stop in time",
+                        Message("job.stopFailed"),
                         session=active["session"],
                     )
 
@@ -249,13 +281,11 @@ class Console:
 
         with self._lock:
             if self._busy():
-                raise ApiError(f"busy: {self._job['kind']}", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.busy"), HTTPStatus.CONFLICT)
             if self._active() is not None:
-                raise ApiError(
-                    "a session is recording; the check would show up in it", HTTPStatus.CONFLICT
-                )
+                raise ApiError(Message("error.checkDuringRecording"), HTTPStatus.CONFLICT)
             config = self.config()
-            self._set_job("check", "running", "Chrome opens on the lab display for a few seconds")
+            self._set_job("check", "running", Message("job.check"))
 
         def work() -> None:
             workdir = Path(tempfile.mkdtemp(prefix="uxrec-check-"))
@@ -273,11 +303,11 @@ class Console:
                 self._set_job("check", "failed", f"{type(error).__name__}: {error}")
             else:
                 save_result(self.sessions_dir, result)
-                verdict = "within one frame" if result.ok else "more than one frame off"
+                verdict = "job.syncGood" if result.ok else "job.syncBad"
                 self._set_job(
                     "check",
                     "done" if result.ok else "failed",
-                    f"{result.error_ms:+d} ms, {verdict}",
+                    Message(verdict, ms=f"{result.error_ms:+d}"),
                 )
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
@@ -291,12 +321,12 @@ class Console:
             paths = find_session(self.sessions_dir, reference)
             if self._active() is not None:
                 # Frame extraction and transcription would take CPU from the capture.
-                raise ApiError("not while a session is recording", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.processDuringRecording"), HTTPStatus.CONFLICT)
             if read_json(paths.meta).get("status") in ("starting", "recording"):
-                raise ApiError(f"{paths.id} is still recording", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.stillRecording", id=paths.id), HTTPStatus.CONFLICT)
             running = self._processing.get(paths.id)
             if running is not None and running.poll() is None:
-                raise ApiError(f"{paths.id} is already being processed", HTTPStatus.CONFLICT)
+                raise ApiError(Message("error.processing", id=paths.id), HTTPStatus.CONFLICT)
 
             command = [sys.executable, "-m", "uxrec", "--sessions-dir", str(self.sessions_dir)]
             command += ["process", str(paths.root)]
@@ -366,6 +396,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, data: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
+        language = self.headers.get("Accept-Language", "").split(",")[0].split("-")[0].lower()
+        if language in {"de", "en"}:
+            data = localized(data, language)
         self._send(status, json.dumps(data).encode(), "application/json; charset=utf-8")
 
     def _allowed(self) -> bool:
@@ -391,6 +424,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if url.path in (
             "/app.js",
+            "/i18n.js",
+            "/locales/de.json",
+            "/locales/en.json",
             "/app.css",
             "/tokens.css",
             "/inter.woff2",
@@ -437,11 +473,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             self._json(call())
         except ApiError as error:
-            self._json({"error": str(error)}, error.status)
+            self._json({"error": error.args[0]}, error.status)
         except FileNotFoundError:
-            self._json({"error": "Aufnahme nicht gefunden"}, HTTPStatus.NOT_FOUND)
+            self._json({"error": Message("error.notFound")}, HTTPStatus.NOT_FOUND)
         except _REPORTED as error:
-            self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            self._json(
+                {"error": Message("error.generic", detail=str(error))}, HTTPStatus.BAD_REQUEST
+            )
         except Exception as error:
             logger.exception("API call failed")
             self._json(
