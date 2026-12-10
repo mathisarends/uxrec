@@ -1,0 +1,9 @@
+{
+  "name": "labrec-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interviewer console for uxrec",
+  "main": "desktop/main.cjs",
+  "scripts": { "start": "node desktop/start.cjs", "demo": "node desktop/start.cjs --demo" },
+  "devDependencies": { "electron": "45.7.0" }
+}

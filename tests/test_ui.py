@@ -109,12 +109,14 @@ def console(tmp_path, monkeypatch):
     server.shutdown()
 
 
-def call(url, path, token=None, body=None, host=None):
+def call(url, path, token=None, body=None, host=None, language=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["X-Uxrec-Token"] = token
     if host:
         headers["Host"] = host
+    if language:
+        headers["Accept-Language"] = language
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url + path.lstrip("/"), data=data, headers=headers)
     try:
@@ -135,6 +137,28 @@ def test_the_api_refuses_foreign_host_names(console):
     url, token, _ = console
 
     assert call(url, "/api/state", token, host="evil.example:8765")[0] == 403
+
+
+def test_studio_localizes_cached_checks_for_each_request(console, monkeypatch):
+    url, token, _ = console
+    monkeypatch.setattr(
+        state,
+        "system_checks",
+        lambda *_: [state._microphone_check(Config(audio=False))],
+    )
+    for language, title in [("de-DE", "Mikrofon"), ("en-US", "Microphone"), ("de", "Mikrofon")]:
+        status, checks = call(url, "/api/system", token, language=language)
+        assert status == 200 and checks[0]["title"] == title
+
+
+def test_catalogs_share_keys_and_placeholders(console):
+    import re
+
+    url, _, _ = console
+    de, en = [call(url, f"/locales/{lang}.json")[1] for lang in ("de", "en")]
+    assert de.keys() == en.keys()
+    for key in de:
+        assert set(re.findall(r"{(\w+)}", de[key])) == set(re.findall(r"{(\w+)}", en[key])), key
 
 
 def test_the_state_suggests_the_next_participant(console):
@@ -169,3 +193,65 @@ def test_start_refuses_without_a_consent_form_reference(console):
     assert status == 400
     assert "consent" in answer["error"]
     assert list_sessions(sessions) == []
+
+
+def test_review_uses_existing_events_and_serves_seekable_media(console):
+    url, token, sessions = console
+    paths = make_session(sessions, "P07", 10)
+    paths.recording.write_bytes(b"0123456789")
+    paths.screenshot(3, "png").write_bytes(b"image")
+    paths.events.write_text(
+        json.dumps(
+            {
+                "id": 3,
+                "t": 1200,
+                "type": "input",
+                "value": "private text",
+                "target": {"name": "email"},
+                "screenshot": "screenshots/3.png",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    status, detail = call(url, f"/api/library/local/{paths.id}", token)
+    assert status == 200 and "private text" not in json.dumps(detail)
+    assert detail["timeline"][0]["image"].endswith("/screenshots/3.png")
+    assert call(url, detail["video"])[0] == 403
+    with urllib.request.urlopen(url) as page:
+        cookie = page.headers["Set-Cookie"].split(";")[0]
+    request = urllib.request.Request(
+        url.rstrip("/") + detail["video"], headers={"Cookie": cookie, "Range": "bytes=3-5"}
+    )
+    with urllib.request.urlopen(request) as response:
+        assert response.status == 206 and response.read() == b"345"
+        assert response.headers["Content-Range"] == "bytes 3-5/10"
+
+
+def test_archive_mount_handles_duplicate_ids_and_unavailable_storage(tmp_path, monkeypatch):
+    from uxrec.ui import library
+    from uxrec.ui.server import Console
+
+    archive = tmp_path / "mount"
+    monkeypatch.setenv("UXREC_ARCHIVE_DIR", str(archive))
+    console = Console(tmp_path / "local", None, "")
+    local = make_session(console.sessions_dir, "P07", 10)
+    assert len(console.sessions()) == 1 and console.archive_error
+    archived = make_session(archive, "P07", 10, study="archived")
+    assert {s["source"] for s in console.sessions()} == {"local", "archive"}
+    assert console.archive_error is None
+    assert library.session(console.library_roots, "archive", local.id) == archived
+    with pytest.raises(FileNotFoundError):
+        library.media_path(archived, "../session.json")
+    with pytest.raises(FileNotFoundError):
+        library.session(console.library_roots, "archive", "..")
+
+
+def test_demo_clip_supports_seeking_without_session_access(console):
+    url, _, _ = console
+    with urllib.request.urlopen(url + "demo") as demo:
+        assert demo.headers.get("Set-Cookie") is None
+        assert b'name="uxrec-token" content=""' in demo.read()
+    request = urllib.request.Request(url + "demo-reise.mp4", headers={"Range": "bytes=0-31"})
+    with urllib.request.urlopen(request) as clip:
+        assert clip.status == 206 and len(clip.read()) == 32

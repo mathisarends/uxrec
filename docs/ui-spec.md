@@ -24,8 +24,7 @@ Goals:
 Non-goals:
 
 - Anything the participant sees. The participant's display shows only the session's Chrome.
-- Live view or streaming of the participant's screen (a non-goal of uxrec v1).
-- Replay, timeline, annotation or analysis. That is scrubline's job.
+- Annotation and in-depth analysis are handled by scrubline.
 - Accounts, multiple users, access from outside the lab network.
 
 ## Presenter layout
@@ -34,13 +33,13 @@ The lab machine has two displays, as in a slide tool's presenter mode:
 
 | Display | Shows | Recorded |
 | --- | --- | --- |
-| 1, participant | The session's Chrome, nothing else | Yes |
-| 2, moderator | The console | No |
+| Participant's selected display | The session's Chrome | Yes |
+| Moderator's selected display | The console | No |
 
-- `uxrec ui` opens the console as its own app window on display 2. It is a separate browser instance, never a tab in the session's Chrome, which is attached through CDP and records every tab.
-- On start, the recorder places the session's Chrome on display 1 before it maximizes or goes full screen.
-- The console requires `display = "primary"` and display 1 to be the primary display. With `display = "all"` it refuses to start a session, because it would appear in the video.
-- With a single display, the console runs only on another device (see below).
+- On a Windows extended desktop, the setup lists the connected displays by number and resolution. Either display can take either role. Changing the participant display also changes the moderator display when the two would coincide.
+- Electron and the dedicated `uxrec ui` window move to the selected moderator display before the recorder launches. With `--no-window`, the moderator moves their regular browser window there manually.
+- The recorder positions the participant's Chrome before capturing the full physical rectangle of the selected display. The live preview names that display. Disconnecting a selected monitor or moving the capture rectangle ends the session.
+- A single display is supported with a warning that the console may appear in the video.
 
 ### Shared mouse and keyboard
 
@@ -53,6 +52,10 @@ Both displays belong to one machine: one pointer, one keyboard focus. A moderato
 
 ## Screens
 
+The interviewer can switch between German and English in the top bar during
+setup, recording and review. Study names, participant activity and media retain
+their original language.
+
 ### 1. Prepare
 
 - **Checklist.** ffmpeg and Chrome found, microphone selected (from `uxrec devices`), free disk space, result of the last sync check with its offset in ms. A button runs `uxrec check`; it briefly opens Chrome on the lab display.
@@ -61,6 +64,10 @@ Both displays belong to one machine: one pointer, one keyboard focus. A moderato
 - **Start.** Spawns the recorder exactly like `uxrec start` and shows progress until Chrome is open and the sync marker has run.
 
 ### 2. Recording
+
+The interviewer has a one-frame-per-second preview of the captured display and
+a peak meter from the recorded microphone. Stale telemetry, a quiet input and
+a capture that stops advancing are distinguishable.
 
 Laid out like a presenter view: large elements, readable at a glance from beside the participant.
 
@@ -74,7 +81,7 @@ Laid out like a presenter view: large elements, readable at a glance from beside
 ### 3. Sessions
 
 - **List.** Session id, pseudonym, study, date, duration, status (recording, recorded, processed, failed, partial), sync offset, retention left. Expired sessions are highlighted.
-- **Detail.** Fields from `session.json`, counts (events, screenshots, network requests, steps), transcript present or not, a strip of the first screenshots. Enough to judge whether the recording is usable; no video player and no timeline.
+- **Detail.** The player opens the session video. Timestamped steps or browser events allow seeking. Screenshots support review when video is unavailable. The library can include a mounted SeaweedFS archive.
 - **Actions.** Process or re-process (with language and transcript options), open in scrubline, show folder, delete (confirmed by typing the session id), delete all expired.
 
 ## Moderator data
@@ -110,8 +117,6 @@ sessions/<session-id>/
 
 - Handing focus back after a console click: CDP `Page.bringToFront` on the session tab, or an OS call on the Chrome window? Windows restricts which process may take the foreground.
 - Global hotkeys: which keys are safe to take on a machine where the participant works in arbitrary web apps?
-- Microphone level: a short test recording in Prepare only, or live from the capture process during the session (e.g. ffmpeg audio statistics)?
 - Tasks in the shared step schema: does each step get a `task` field, or does post-processing split `steps.jsonl` per task? The schema is shared with agent runs and scrubline.
 - Does the console only read `uxrec.toml`, or also edit studies and tasks?
 - Frontend stack: plain HTML and JavaScript, or a small framework built at release time?
-- UI language: German, English, or both?

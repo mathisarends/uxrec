@@ -1,0 +1,302 @@
+/*
+ * scrubline design tokens.
+ *
+ * Three layers:
+ *   1. Primitives (--p-*): raw palette, never used by components directly.
+ *   2. Semantic tokens: surfaces, text, borders, status, data colours. Components use only these.
+ *   3. Scales: spacing, radius, type, motion, elevation.
+ *
+ * Neutral greys without a blue cast: dark mode is a true black canvas with
+ * slightly lifted surfaces, separated by hairline borders rather than fills.
+ * Dark is the default theme. Light redefines the semantic layer only.
+ */
+
+:root {
+  /* --- 1. Primitives ------------------------------------------------- */
+  --p-neutral-100: #f5f5f5;
+  --p-neutral-300: #d4d4d4;
+  --p-neutral-400: #a3a3a3;
+  --p-neutral-500: #737373;
+  --p-neutral-950: #0a0a0a;
+
+  --p-zinc-25: #fcfcfc;
+  --p-zinc-50: #fafafa;
+  --p-zinc-100: #f4f4f5;
+  --p-zinc-200: #e4e4e7;
+  --p-zinc-300: #d4d4d8;
+  --p-zinc-400: #a1a1aa;
+  --p-zinc-500: #71717a;
+  --p-zinc-700: #3f3f46;
+  --p-zinc-900: #18181b;
+
+  --p-blue-dark: oklch(0.571 0.21 264);
+  --p-blue-light: oklch(0.488 0.217 264);
+  --p-blue-text-dark: oklch(0.79 0.1 264);
+  --p-blue-text-light: oklch(0.45 0.2 264);
+
+  --p-emerald-400: #34d399;
+  --p-emerald-500: #10b981;
+  --p-emerald-700: #047857;
+
+  --p-red-400: #f87171;
+  --p-red-500: #ef4444;
+  --p-red-700: #b91c1c;
+
+  --p-amber-300: #fcd34d;
+  --p-amber-400: #fbbf24;
+  --p-amber-500: #f59e0b;
+  --p-amber-700: #b45309;
+
+  --p-violet-400: #a78bfa;
+  --p-violet-600: #7c3aed;
+  --p-orange-400: #fb923c;
+  --p-orange-600: #c2410c;
+  --p-teal-400: #2dd4bf;
+  --p-teal-600: #0d9488;
+
+  /* --- 3. Scales ------------------------------------------------------ */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  /* Buttons, inputs, menus. */
+  --radius-md: 8px;
+  /* Cards and grouped surfaces. */
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --text-2xs: 0.6875rem; /* 11px */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-md: 0.875rem; /* 14px */
+  --text-lg: 1rem; /* 16px */
+  --text-xl: 1.125rem; /* 18px */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --sidebar-width: 232px;
+  --sidebar-width-collapsed: 56px;
+  --topbar-height: 52px;
+  --control-height-xs: 24px;
+  --control-height-sm: 28px;
+  --control-height-md: 32px;
+
+  --z-sticky: 10;
+  --z-popover: 40;
+  --z-overlay: 60;
+
+  /* Fine noise baked into the app chrome; content surfaces stay flat. */
+  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+}
+
+/* --- 2. Semantic tokens: dark (default) ------------------------------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #000000;
+  --bg-sidebar: #000000;
+  --bg-surface: #111111;
+  --bg-surface-raised: #161616;
+  --bg-inset: #0a0a0a;
+  --bg-popover: rgb(22 22 22 / 0.94);
+  --bg-control: rgb(255 255 255 / 0.035);
+  --bg-control-hover: rgb(255 255 255 / 0.07);
+  --bg-hover: rgb(255 255 255 / 0.04);
+  --bg-active: rgb(255 255 255 / 0.07);
+  --bg-selected: color-mix(in srgb, var(--p-blue-dark) 14%, transparent);
+  --bg-media: #000000;
+  --bg-overlay: rgb(0 0 0 / 0.72);
+  --bg-tooltip: #161616;
+
+  --border-subtle: rgb(255 255 255 / 0.06);
+  --border-default: rgb(255 255 255 / 0.08);
+  --border-strong: rgb(255 255 255 / 0.14);
+  --border-input: rgb(255 255 255 / 0.11);
+  --border-popover: rgb(255 255 255 / 0.1);
+  --border-focus: var(--accent);
+
+  --text-primary: var(--p-neutral-100);
+  --text-secondary: var(--p-neutral-300);
+  --text-muted: var(--p-neutral-400);
+  --text-faint: var(--p-neutral-500);
+  --text-inverse: var(--p-neutral-950);
+  --text-link: var(--p-blue-text-dark);
+
+  --accent: var(--p-blue-dark);
+  --accent-strong: var(--p-blue-dark);
+  --accent-soft: color-mix(in srgb, var(--p-blue-dark) 22%, transparent);
+  --accent-text: var(--p-blue-text-dark);
+  --ring-soft: color-mix(in srgb, var(--p-blue-dark) 28%, transparent);
+
+  --button-primary-bg: var(--p-blue-dark);
+  --button-primary-bg-hover: color-mix(in srgb, var(--p-blue-dark) 90%, #000000);
+  --button-primary-text: #ffffff;
+
+  /* Run outcomes and states */
+  --success: var(--p-emerald-500);
+  --success-soft: rgb(16 185 129 / 0.16);
+  --success-text: var(--p-emerald-400);
+  --danger: var(--p-red-500);
+  --danger-soft: rgb(239 68 68 / 0.16);
+  --danger-text: var(--p-red-400);
+  --warning: var(--p-amber-500);
+  --warning-soft: rgb(245 158 11 / 0.16);
+  --warning-text: var(--p-amber-400);
+
+  /* Markings (findings) */
+  --mark: var(--p-amber-400);
+  --mark-hover: var(--p-amber-300);
+  --mark-text: var(--p-amber-300);
+  --mark-soft: rgb(251 191 36 / 0.12);
+  --mark-strong: rgb(251 191 36 / 0.24);
+  --mark-on: var(--p-neutral-950);
+
+  /* Span kinds */
+  --kind-agent: var(--p-violet-400);
+  --kind-agent-soft: rgb(167 139 250 / 0.16);
+  --kind-llm: var(--p-orange-400);
+  --kind-llm-soft: rgb(251 146 60 / 0.15);
+  --kind-tool: var(--p-teal-400);
+  --kind-tool-soft: rgb(45 212 191 / 0.13);
+
+  /* Timelines */
+  --track: rgb(255 255 255 / 0.07);
+  --track-hover: rgb(255 255 255 / 0.12);
+  --segment: #343434;
+  --playhead: #ffffff;
+  --playhead-outline: rgb(0 0 0 / 0.35);
+  --target-ring: var(--p-blue-dark);
+
+  --skeleton: rgb(163 163 163 / 0.12);
+  --skeleton-shine: rgb(163 163 163 / 0.2);
+
+  --text-on-accent: #ffffff;
+  --switch-off: rgb(255 255 255 / 0.11);
+  --switch-thumb-off: var(--p-neutral-400);
+  --switch-thumb-on: #000000;
+  --tooltip-text: var(--p-neutral-100);
+  --tooltip-accent: var(--p-blue-text-dark);
+  --media-text: #e5e5e5;
+  --media-text-muted: #a3a3a3;
+
+  /* Elevation. The control edge is a 1px highlight along the top of outlined controls. */
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.2);
+  --control-edge: 0 -1px rgb(255 255 255 / 0.06);
+  --shadow-popover: 0 18px 44px -18px rgb(0 0 0 / 0.8);
+  --shadow-tooltip: 0 4px 14px rgb(0 0 0 / 0.5);
+}
+
+/* --- Light theme --------------------------------------------------------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: var(--p-zinc-25);
+  --bg-sidebar: var(--p-zinc-50);
+  --bg-surface: #ffffff;
+  --bg-surface-raised: #ffffff;
+  --bg-inset: var(--p-zinc-50);
+  --bg-popover: rgb(255 255 255 / 0.94);
+  --bg-control: #ffffff;
+  --bg-control-hover: #f8f8f9;
+  --bg-hover: rgb(24 24 27 / 0.04);
+  --bg-active: rgb(24 24 27 / 0.065);
+  --bg-selected: color-mix(in srgb, var(--p-blue-light) 9%, transparent);
+  --bg-media: #18181b;
+  --bg-overlay: rgb(9 9 11 / 0.6);
+  --bg-tooltip: #18181b;
+
+  --border-subtle: rgb(24 24 27 / 0.06);
+  --border-default: var(--p-zinc-200);
+  --border-strong: var(--p-zinc-300);
+  --border-input: var(--p-zinc-300);
+  --border-popover: rgb(24 24 27 / 0.1);
+  --border-focus: var(--accent);
+
+  --text-primary: var(--p-zinc-900);
+  --text-secondary: var(--p-zinc-700);
+  --text-muted: var(--p-zinc-500);
+  --text-faint: var(--p-zinc-400);
+  --text-inverse: #ffffff;
+  --text-link: var(--p-blue-text-light);
+
+  --accent: var(--p-blue-light);
+  --accent-strong: var(--p-blue-light);
+  --accent-soft: color-mix(in srgb, var(--p-blue-light) 14%, transparent);
+  --accent-text: var(--p-blue-text-light);
+  --ring-soft: color-mix(in srgb, var(--p-blue-light) 22%, transparent);
+
+  --button-primary-bg: var(--p-blue-light);
+  --button-primary-bg-hover: color-mix(in srgb, var(--p-blue-light) 90%, #ffffff);
+  --button-primary-text: #ffffff;
+
+  --success: var(--p-emerald-500);
+  --success-soft: rgb(16 185 129 / 0.1);
+  --success-text: var(--p-emerald-700);
+  --danger: var(--p-red-500);
+  --danger-soft: rgb(239 68 68 / 0.09);
+  --danger-text: var(--p-red-700);
+  --warning: var(--p-amber-500);
+  --warning-soft: rgb(245 158 11 / 0.12);
+  --warning-text: var(--p-amber-700);
+
+  --mark: var(--p-amber-400);
+  --mark-hover: var(--p-amber-300);
+  --mark-text: var(--p-amber-700);
+  --mark-soft: rgb(251 191 36 / 0.2);
+  --mark-strong: rgb(251 191 36 / 0.38);
+  --mark-on: var(--p-zinc-900);
+
+  --kind-agent: var(--p-violet-600);
+  --kind-agent-soft: rgb(124 58 237 / 0.1);
+  --kind-llm: var(--p-orange-600);
+  --kind-llm-soft: rgb(194 65 12 / 0.09);
+  --kind-tool: var(--p-teal-600);
+  --kind-tool-soft: rgb(13 148 136 / 0.1);
+
+  --track: rgb(24 24 27 / 0.06);
+  --track-hover: rgb(24 24 27 / 0.1);
+  --segment: var(--p-zinc-300);
+  --playhead: var(--p-zinc-900);
+  --playhead-outline: rgb(255 255 255 / 0.7);
+  --target-ring: var(--p-blue-light);
+
+  --skeleton: rgb(113 113 122 / 0.1);
+  --skeleton-shine: rgb(113 113 122 / 0.16);
+
+  --text-on-accent: #ffffff;
+  --switch-off: var(--p-zinc-300);
+  --switch-thumb-off: #ffffff;
+  --switch-thumb-on: #ffffff;
+  --tooltip-text: #fafafa;
+  --tooltip-accent: oklch(0.79 0.1 264);
+  --media-text: #e4e4e7;
+  --media-text-muted: #a1a1aa;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
+  --control-edge: 0 1px rgb(0 0 0 / 0.04);
+  --shadow-popover: 0 16px 40px -18px rgb(0 0 0 / 0.35);
+  --shadow-tooltip: 0 4px 14px rgb(24 24 27 / 0.25);
+}

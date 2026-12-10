@@ -332,12 +332,19 @@ def _ui(arguments: argparse.Namespace) -> int:
         if not arguments.no_window:
             opened = time.monotonic()
             window = open_console_window(url, arguments.chrome)
-            while window.poll() is None:
-                time.sleep(0.5)
-            if time.monotonic() - opened > 5:
-                return 0
+            if window.poll() is None:
+                server.RequestHandlerClass.console.window_pid = window.pid
+                while window.poll() is None:
+                    time.sleep(0.5)
+                server.RequestHandlerClass.console.window_pid = None
+                if time.monotonic() - opened > 5:
+                    return 0
             # Chrome handed the window to a console instance that was already open.
         _say("Serving until Ctrl+C.")
+        if arguments.parent_stdin:
+            # Electron owns this pipe. EOF also arrives if its main process crashes.
+            sys.stdin.buffer.read()
+            return 0
         while True:
             time.sleep(0.5)
     finally:
@@ -373,7 +380,7 @@ def _add_start(commands: Any) -> None:
     )
     capture.add_argument("--webcam", help="camera name; off unless given")
     capture.add_argument("--fps", type=int, help="video frame rate (default 30)")
-    capture.add_argument("--display", choices=["primary", "all"], help="displays to record")
+    capture.add_argument("--display", help="primary, all or a Windows display name (e.g. DISPLAY2)")
     capture.add_argument("--ffmpeg", help="path of the ffmpeg executable")
 
     browser = start.add_argument_group("browser recording")
@@ -457,6 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--config", type=Path, help="config file (default: ./uxrec.toml)")
     ui.add_argument("--chrome", help="path of the Chrome executable for the console window")
     ui.add_argument("--no-window", action="store_true", help="only serve; open the URL yourself")
+    ui.add_argument("--parent-stdin", action="store_true", help=argparse.SUPPRESS)
     ui.set_defaults(run=_ui)
 
     devices = commands.add_parser("devices", help="list microphones and cameras")

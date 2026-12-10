@@ -11,7 +11,6 @@ CONFIG_FILE = "uxrec.toml"
 
 WindowMode = Literal["maximized", "fullscreen", "kiosk"]
 ScreenshotFormat = Literal["png", "jpeg", "webp"]
-DisplayMode = Literal["primary", "all"]
 GrabberChoice = Literal["auto", "ddagrab", "gdigrab"]
 
 
@@ -41,7 +40,8 @@ class Config:
     capture: bool = True
     ffmpeg: str = "ffmpeg"
     fps: int = 30
-    display: DisplayMode = "primary"
+    display: str = "primary"  # primary, all, or the Windows device name, e.g. DISPLAY2
+    studio_display: str | None = None  # assigned at session start by the presenter view
     grabber: GrabberChoice = "auto"
     video_height: int = 1080
     audio: bool = True

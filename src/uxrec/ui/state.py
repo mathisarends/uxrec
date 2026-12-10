@@ -25,6 +25,7 @@ from uxrec.check import last_result
 from uxrec.chrome import ChromeError, find_chrome
 from uxrec.config import Config
 from uxrec.session import SessionPaths, is_expired, list_sessions, read_json
+from uxrec.ui.i18n import Message
 
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -84,7 +85,7 @@ def _ffmpeg_version(ffmpeg: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     match = re.search(r"ffmpeg version (?:n)?([\w.]+)", result.stdout)
-    return match[1] if match else "found"
+    return match[1] if match else Message("system.found")
 
 
 def _chrome_version() -> str | None:
@@ -101,55 +102,77 @@ def _chrome_version() -> str | None:
 
 def _microphone_check(config: Config) -> dict[str, Any]:
     if not config.capture or not config.audio:
-        return _check("mic", "Microphone", "off", "Audio off", "not recorded in this study")
+        return _check(
+            "mic",
+            Message("system.mic"),
+            "off",
+            Message("system.audioOff"),
+            Message("system.notRecorded"),
+        )
     try:
         names = [d.name for d in list_devices(config.ffmpeg) if d.kind == "audio"]
     except CaptureError as error:
-        return _check("mic", "Microphone", "error", "unknown", str(error))
+        return _check("mic", Message("system.mic"), "error", Message("system.unknown"), str(error))
     if sys.platform != "win32":
-        return _check("mic", "Microphone", "ok", config.mic or "System default")
+        return _check("mic", Message("system.mic"), "ok", config.mic or Message("system.default"))
     if config.mic:
         if config.mic in names:
-            return _check("mic", "Microphone", "ok", config.mic, "from uxrec.toml")
-        return _check("mic", "Microphone", "error", config.mic, "not connected")
+            return _check(
+                "mic", Message("system.mic"), "ok", config.mic, Message("system.configured")
+            )
+        return _check(
+            "mic", Message("system.mic"), "error", config.mic, Message("system.disconnected")
+        )
     if names:
-        return _check("mic", "Microphone", "ok", names[0], "first device · set [capture] mic")
-    return _check("mic", "Microphone", "error", "none found", "plug one in")
+        return _check("mic", Message("system.mic"), "ok", names[0], Message("system.firstMic"))
+    return _check(
+        "mic", Message("system.mic"), "error", Message("system.noMic"), Message("system.connectMic")
+    )
 
 
 def _capture_check(config: Config) -> dict[str, Any]:
     if not config.capture:
-        return _check("capture", "Screen capture", "off", "Capture off")
+        return _check("capture", Message("system.capture"), "off", Message("system.captureOff"))
     version = _ffmpeg_version(config.ffmpeg)
     if version is None:
-        return _check("capture", "Screen capture", "error", "ffmpeg missing", config.ffmpeg)
+        return _check(
+            "capture", Message("system.capture"), "error", Message("system.noFfmpeg"), config.ffmpeg
+        )
     region = primary_display()
-    size = f"{region.width}×{region.height}" if region else "primary display"
-    return _check(
-        "capture", "Screen capture", "ok", f"ffmpeg {version}", f"{size} @ {config.fps} fps"
+    detail = (
+        f"{region.width}×{region.height} · {config.fps} fps"
+        if region
+        else Message("system.primaryRate", fps=config.fps)
     )
+    return _check("capture", Message("system.capture"), "ok", f"ffmpeg {version}", detail)
 
 
 def _chrome_check(config: Config) -> dict[str, Any]:
     try:
         path = find_chrome(config.chrome)
     except ChromeError as error:
-        return _check("chrome", "Chrome", "error", "not found", str(error))
-    return _check("chrome", "Chrome", "ok", _chrome_version() or "found", Path(path).name)
+        return _check("chrome", "Chrome", "error", Message("system.notFound"), str(error))
+    return _check(
+        "chrome", "Chrome", "ok", _chrome_version() or Message("system.found"), Path(path).name
+    )
 
 
 def _transcription_check() -> dict[str, Any]:
     for provider in ("openai", "elevenlabs"):
         if os.environ.get(f"{provider.upper()}_API_KEY"):
             return _check(
-                "transcription", "Transcription", "ok", provider, "after the session · API key set"
+                "transcription",
+                Message("system.transcription"),
+                "ok",
+                provider,
+                Message("system.apiReady"),
             )
     return _check(
         "transcription",
-        "Transcription",
+        Message("system.transcription"),
         "warn",
-        "no API key",
-        "set OPENAI_API_KEY; processing runs without transcript",
+        Message("system.noKey"),
+        Message("system.setKey"),
     )
 
 
@@ -180,23 +203,36 @@ def _disk_check(sessions_dir: Path) -> dict[str, Any]:
     free = disk_free(sessions_dir)
     status = "error" if free < 2 * GB else "warn" if free < 20 * GB else "ok"
     rate = recording_rate(sessions_dir)
-    detail = f"≈ {free / rate / 3600:.0f} h of recording" if rate else str(sessions_dir)
-    return _check("disk", "Disk", status, f"{free / GB:.0f} GB free", detail)
+    detail = (
+        Message("system.remaining", hours=round(free / rate / 3600)) if rate else str(sessions_dir)
+    )
+    return _check(
+        "disk", Message("system.disk"), status, Message("system.free", gb=round(free / GB)), detail
+    )
 
 
 def _sync_check(sessions_dir: Path) -> dict[str, Any]:
     result = last_result(sessions_dir)
     if result is None:
         return _check(
-            "sync", "Sync check", "warn", "never run", "Run check before the first session"
+            "sync",
+            Message("system.sync"),
+            "warn",
+            Message("system.neverRun"),
+            Message("system.runCheck"),
         )
     if not result.get("ok"):
-        detail = result.get("failure") or f"off by more than one frame ({result['error_ms']:+d} ms)"
-        value = "failed" if result.get("failure") else f"{result['error_ms']:+d} ms"
-        return {**_check("sync", "Sync check", "error", value, detail), "at": result["at"]}
-    detail = f"offset {result['offset_ms']:+d} ms · {result['measured_fps']} fps measured"
+        detail = result.get("failure") or Message("system.syncOff", ms=f"{result['error_ms']:+d}")
+        value = Message("state.failed") if result.get("failure") else f"{result['error_ms']:+d} ms"
+        return {
+            **_check("sync", Message("system.sync"), "error", value, detail),
+            "at": result["at"],
+        }
+    detail = Message(
+        "system.syncMeasured", ms=f"{result['offset_ms']:+d}", fps=result["measured_fps"]
+    )
     return {
-        **_check("sync", "Sync check", "ok", f"{result['error_ms']:+d} ms", detail),
+        **_check("sync", Message("system.sync"), "ok", f"{result['error_ms']:+d} ms", detail),
         "at": result["at"],
     }
 
@@ -234,6 +270,7 @@ def session_summary(paths: SessionPaths) -> dict[str, Any] | None:
         "id": paths.id,
         "pseudonym": meta.get("pseudonym"),
         "study": meta.get("study"),
+        "scenario": meta.get("scenario"),
         "started_at": meta.get("started_at"),
         "duration_ms": meta.get("duration_ms"),
         "status": session_status(paths, meta),
@@ -320,6 +357,7 @@ class LiveSession:
         self._size_samples: deque[tuple[float, int]] = deque(maxlen=6)
         self._frame_samples: deque[tuple[float, int]] = deque(maxlen=6)
         self._last_growth = time.monotonic()
+        self._last_frame = self._last_growth
 
     @staticmethod
     def _rate(samples: deque[tuple[float, int]]) -> float | None:
@@ -350,6 +388,8 @@ class LiveSession:
         self._size_samples.append((now, size))
         frames = (live or {}).get("frames")
         if frames is not None:
+            if not self._frame_samples or frames != self._frame_samples[-1][1]:
+                self._last_frame = now
             self._frame_samples.append((now, frames))
 
         self._events.read()
@@ -377,21 +417,25 @@ class LiveSession:
 
         issues = []
         if not recorder_alive and meta.get("status") == "recording":
-            issues.append(("error", "The recorder process is gone"))
+            issues.append(("error", Message("issue.recorderGone")))
         if config.get("capture") and capture_alive is False:
-            issues.append(("error", "The screen capture has exited"))
+            issues.append(("error", Message("issue.captureGone")))
         if config.get("capture") and capture_alive and stalled_s > 5:
-            issues.append(("error", f"recording.mkv has not grown for {stalled_s:.0f} s"))
+            issues.append(("error", Message("issue.stalled", seconds=round(stalled_s))))
+        elif capture_alive and frames is not None and now - self._last_frame > 5:
+            issues.append(("error", Message("issue.noFrames")))
+        if meta.get("status") == "recording" and elapsed_ms - ((live or {}).get("t") or 0) > 5000:
+            issues.append(("error", Message("issue.noSignal")))
         if free < 2 * GB:
-            issues.append(("error", f"Only {free / GB:.1f} GB disk left"))
+            issues.append(("error", Message("issue.disk", gb=round(free / GB, 1))))
         if (
             config.get("sync_marker")
             and meta.get("status") == "recording"
             and not sync.get("marker_t")
         ):
-            issues.append(("warn", "Sync marker not shown: video times will not be aligned"))
+            issues.append(("warn", Message("issue.noSync")))
         if session_t > 30_000 and not recent:
-            issues.append(("hint", "No browser events for 30 s"))
+            issues.append(("hint", Message("issue.idle")))
 
         start_url = config.get("start_url") or ""
         return {
@@ -401,11 +445,15 @@ class LiveSession:
             "study": meta.get("study"),
             "tasks": meta.get("tasks") or [],
             "started_at": meta.get("started_at"),
+            "scenario": meta.get("scenario"),
+            "preview": (live or {}).get("preview"),
             "start_host": urlsplit(start_url).netloc or start_url,
             "elapsed_ms": elapsed_ms,
             "recorder_alive": recorder_alive,
             "capture": {
                 "enabled": bool(config.get("capture")),
+                "display": config.get("display"),
+                "display_label": (meta.get("capture") or {}).get("display_label"),
                 "alive": capture_alive,
                 "bytes": size,
                 "bytes_per_s": self._rate(self._size_samples),
@@ -414,6 +462,8 @@ class LiveSession:
                 "grabber": (meta.get("capture") or {}).get("grabber"),
                 "mic": (meta.get("capture") or {}).get("mic"),
                 "audio": (meta.get("capture") or {}).get("audio"),
+                "audio_at": (live or {}).get("audio_at"),
+                "audio_levels": (live or {}).get("audio_levels") or [],
             },
             "browser": {
                 "events": counts.get("events", len(self._events.records)),
