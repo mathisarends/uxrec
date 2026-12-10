@@ -338,6 +338,10 @@ def _ui(arguments: argparse.Namespace) -> int:
                 return 0
             # Chrome handed the window to a console instance that was already open.
         _say("Serving until Ctrl+C.")
+        if arguments.parent_stdin:
+            # Electron owns this pipe. EOF also arrives if its main process crashes.
+            sys.stdin.buffer.read()
+            return 0
         while True:
             time.sleep(0.5)
     finally:
@@ -457,6 +461,7 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--config", type=Path, help="config file (default: ./uxrec.toml)")
     ui.add_argument("--chrome", help="path of the Chrome executable for the console window")
     ui.add_argument("--no-window", action="store_true", help="only serve; open the URL yourself")
+    ui.add_argument("--parent-stdin", action="store_true", help=argparse.SUPPRESS)
     ui.set_defaults(run=_ui)
 
     devices = commands.add_parser("devices", help="list microphones and cameras")

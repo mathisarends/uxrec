@@ -17,6 +17,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -37,7 +38,7 @@ from uxrec.capture import CaptureError
 from uxrec.chrome import ChromeError
 from uxrec.config import Config, ConfigError, build_config
 from uxrec.session import SessionError, SessionPaths, find_session, read_json
-from uxrec.ui import state
+from uxrec.ui import library, state
 from uxrec.ui.display import monitors
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,11 @@ class Console:
         self.sessions_dir = sessions_dir
         self.config_path = config_path
         self.address = address
+        self.library_roots = {"local": sessions_dir}
+        self.archive_error: str | None = None
+        if archive := os.environ.get("UXREC_ARCHIVE_DIR"):
+            if Path(archive).resolve() != sessions_dir.resolve():
+                self.library_roots["archive"] = Path(archive)
         self._lock = threading.Lock()
         self._live: state.LiveSession | None = None
         self._job: dict[str, Any] | None = None
@@ -109,6 +115,7 @@ class Console:
                 "machine": {"host": socket.gethostname(), "address": self.address},
                 "displays": self.display_count,
                 "sessions_dir": str(self.sessions_dir),
+                "archive_error": self.archive_error,
                 "prepare": prepare,
                 "config_error": config_error,
                 "recording": recording,
@@ -132,11 +139,25 @@ class Console:
 
     def sessions(self) -> list[dict[str, Any]]:
         running = {sid for sid, process in self._processing.items() if process.poll() is None}
-        sessions = state.sessions_view(self.sessions_dir)
-        for session in sessions:
-            if session["id"] in running:
-                session["status"] = "processing"
-        return sessions
+        sessions = []
+        for source, root in self.library_roots.items():
+            try:
+                if source == "archive" and not root.is_dir():
+                    raise FileNotFoundError(root)
+                summaries = state.sessions_view(root)
+            except OSError:
+                if source != "archive":
+                    raise
+                self.archive_error = "Das eingebundene Archiv ist nicht erreichbar."
+                continue
+            if source == "archive":
+                self.archive_error = None
+            for session in summaries:
+                session["source"] = source
+                if source == "local" and session["id"] in running:
+                    session["status"] = "processing"
+                sessions.append(session)
+        return sorted(sessions, key=lambda s: s.get("started_at") or s["id"], reverse=True)
 
     # --- Jobs -----------------------------------------------------------------------
 
@@ -191,11 +212,15 @@ class Console:
         self._in_background("start", wait)
         return {"session": paths.id}
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self, expected: str | None = None) -> dict[str, Any]:
         with self._lock:
             active = self._active()
             if active is None:
                 raise ApiError("no session is recording", HTTPStatus.CONFLICT)
+            if expected and expected != active["session"]:
+                raise ApiError("Die aktive Sitzung hat gewechselt", HTTPStatus.CONFLICT)
+            if self._busy():
+                raise ApiError("Eine Aktion wird bereits ausgeführt", HTTPStatus.CONFLICT)
             self._set_job(
                 "stop", "running", "Stopping and closing Chrome", session=active["session"]
             )
@@ -311,19 +336,32 @@ def _static(name: str) -> bytes:
 class _Handler(BaseHTTPRequestHandler):
     console: Console
     token: str
+    media_cookie: str
     hosts: set[str]
     server_version = f"uxrec/{__version__}"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         logger.debug("%s - %s", self.address_string(), format % args)
 
-    def _send(self, status: HTTPStatus, body: bytes, content_type: str) -> None:
+    def _send(
+        self,
+        status: HTTPStatus,
+        body: bytes,
+        content_type: str,
+        *,
+        cookie: bool = False,
+        cache: str = "no-store",
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if cookie:
+            self.send_header(
+                "Set-Cookie", f"{self.media_cookie}; Path=/media/; HttpOnly; SameSite=Strict"
+            )
         self.end_headers()
         self.wfile.write(body)
 
@@ -346,13 +384,37 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return
         url = urlsplit(self.path)
-        if url.path in ("/", "/index.html"):
-            page = _static("index.html").replace(b"{{TOKEN}}", self.token.encode())
-            self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
+        if url.path in ("/", "/index.html", "/demo"):
+            demo = url.path == "/demo"
+            page = _static("index.html").replace(b"{{TOKEN}}", b"" if demo else self.token.encode())
+            self._send(HTTPStatus.OK, page, "text/html; charset=utf-8", cookie=not demo)
             return
-        if url.path in ("/app.js", "/app.css"):
+        if url.path in (
+            "/app.js",
+            "/app.css",
+            "/tokens.css",
+            "/inter.woff2",
+            "/jetbrains-mono.woff2",
+            "/demo.js",
+            "/participant.html",
+            "/alpen.webp",
+            "/demo-cover-0.webp",
+            "/demo-cover-1.webp",
+            "/demo-cover-2.webp",
+            "/icons.svg",
+            "/favicon.svg",
+        ):
             kind = mimetypes.guess_type(url.path)[0] or "application/octet-stream"
-            self._send(HTTPStatus.OK, _static(url.path[1:]), f"{kind}; charset=utf-8")
+            cache = "max-age=300" if url.path.endswith((".svg", ".webp")) else "no-cache"
+            self._send(HTTPStatus.OK, _static(url.path[1:]), kind, cache=cache)
+            return
+        if url.path == "/demo-reise.mp4":
+            asset = resources.files("uxrec.ui").joinpath("static", "demo-reise.mp4")
+            with resources.as_file(asset) as media:
+                self._stream_media(media)
+            return
+        if url.path.startswith("/media/"):
+            self._media(url.path)
             return
         if not url.path.startswith("/api/") or not self._authorized():
             if not url.path.startswith("/api/"):
@@ -376,6 +438,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(call())
         except ApiError as error:
             self._json({"error": str(error)}, error.status)
+        except FileNotFoundError:
+            self._json({"error": "Aufnahme nicht gefunden"}, HTTPStatus.NOT_FOUND)
         except _REPORTED as error:
             self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
         except Exception as error:
@@ -391,13 +455,75 @@ class _Handler(BaseHTTPRequestHandler):
             return self.console.system(refresh="refresh=1" in query)
         if path == "/api/sessions":
             return self.console.sessions()
+        parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["api", "library"]:
+            paths = library.session(self.console.library_roots, *parts[2:])
+            return library.detail(paths, parts[2])
         raise ApiError("not found", HTTPStatus.NOT_FOUND)
+
+    def _media(self, path: str) -> None:
+        cookies = self.headers.get("Cookie", "").split(";")
+        if not any(secrets.compare_digest(c.strip(), self.media_cookie) for c in cookies):
+            self._json({"error": "missing media cookie"}, HTTPStatus.FORBIDDEN)
+            return
+        try:
+            _, _, source, sid, name = path.split("/", 4)
+            paths = library.session(self.console.library_roots, source, sid)
+            media = library.media_path(paths, name)
+        except (ValueError, OSError):
+            self._json({"error": "Medium nicht gefunden"}, HTTPStatus.NOT_FOUND)
+            return
+        self._stream_media(media)
+
+    def _stream_media(self, media: Path) -> None:
+        try:
+            file = media.open("rb")
+        except OSError:
+            self._json({"error": "Medium nicht gefunden"}, HTTPStatus.NOT_FOUND)
+            return
+        with file:
+            size = os.fstat(file.fileno()).st_size
+            start, end = 0, size - 1
+            requested = self.headers.get("Range")
+            if requested:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                if match and (match[1] or match[2]):
+                    start = int(match[1]) if match[1] else max(0, size - int(match[2]))
+                    if match[1] and match[2]:
+                        end = min(end, int(match[2]))
+                else:
+                    start = size
+                if start > end:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if requested else HTTPStatus.OK)
+            self.send_header(
+                "Content-Type", mimetypes.guess_type(media.name)[0] or "application/octet-stream"
+            )
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            remaining = end - start + 1
+            self.send_header("Content-Length", str(remaining))
+            if requested:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            file.seek(start)
+            try:
+                while remaining and (chunk := file.read(min(remaining, 65536))):
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # The player sought or the moderator closed the review.
 
     def _write_api(self, path: str, body: dict[str, Any]) -> Any:
         if path == "/api/start":
             return self.console.start(body)
         if path == "/api/stop":
-            return self.console.stop()
+            return self.console.stop(body.get("session"))
         if path == "/api/check":
             return self.console.check()
         parts = path.strip("/").split("/")
@@ -428,6 +554,7 @@ def make_server(
         {
             "console": Console(sessions_dir, config_path, address),
             "token": token,
+            "media_cookie": f"uxrec_media_{bound}={secrets.token_urlsafe(24)}",
             "hosts": {address, f"localhost:{bound}"},
         },
     )

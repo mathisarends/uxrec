@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Fernweg · Verbindung suchen</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+      }
+      body {
+        font:
+          1.55vw/1.35 "Segoe UI",
+          sans-serif;
+        color: #23372e;
+        background: #f7f8f4;
+      }
+      .chrome {
+        height: 3.3vw;
+        padding: 0 1.6vw;
+        display: flex;
+        align-items: center;
+        gap: 1vw;
+        background: #e6e8e5;
+        color: #68706d;
+        font-size: 1.15vw;
+      }
+      .chrome i {
+        height: 0.75vw;
+        width: 0.75vw;
+        border-radius: 50%;
+        background: #aeb5af;
+      }
+      .chrome span {
+        margin-left: 1vw;
+        padding: 0.15vw 1.3vw;
+        border-radius: 0.5vw;
+        background: #f7f8f6;
+        flex: 1;
+      }
+      header {
+        height: 6.5vw;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 4vw;
+        background: #fff;
+        border-bottom: 1px solid #d5dad3;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.8vw;
+        font:
+          700 2.9vw Georgia,
+          serif;
+        letter-spacing: -0.13vw;
+      }
+      .brand svg {
+        width: 3.2vw;
+      }
+      .nav {
+        display: flex;
+        gap: 2.4vw;
+        font-size: 1.35vw;
+        color: #47594e;
+      }
+      .nav b {
+        color: #224b36;
+      }
+      main {
+        padding: 3vw 4vw;
+      }
+      .crumb {
+        font-size: 1.24vw;
+        color: #596c60;
+      }
+      h1 {
+        font-size: 3.65vw;
+        letter-spacing: -0.18vw;
+        font-weight: 620;
+        margin: 1.25vw 0 0.4vw;
+        line-height: 1.2;
+      }
+      .sub {
+        color: #5d6c61;
+        font-size: 1.42vw;
+      }
+      .layout {
+        margin-top: 2.6vw;
+        display: grid;
+        grid-template-columns: 1.9fr 1fr;
+        gap: 2.2vw;
+        align-items: start;
+      }
+      .datebar,
+      .trip,
+      .selection {
+        border: 1px solid #d7ded6;
+        background: white;
+      }
+      .datebar {
+        padding: 1vw 1.5vw;
+        border-radius: 0.65vw 0.65vw 0 0;
+        background: #eff2ed;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 1.45vw;
+        font-weight: 600;
+      }
+      .datebar span {
+        font-size: 1.12vw;
+        font-weight: 400;
+        color: #627368;
+      }
+      .trip {
+        display: flex;
+        align-items: center;
+        padding: 1.4vw 1.6vw;
+        gap: 1.1vw;
+        border-top: 0;
+      }
+      .trip:last-child {
+        border-radius: 0 0 0.65vw 0.65vw;
+      }
+      .trip.selected {
+        box-shadow: inset 0.35vw 0 #347051;
+        background: #f0f7f0;
+      }
+      .times {
+        min-width: 0;
+        flex: 1;
+      }
+      .times strong {
+        font-size: 2.28vw;
+        font-weight: 620;
+        letter-spacing: -0.06vw;
+      }
+      .route {
+        display: flex;
+        align-items: center;
+        gap: 0.8vw;
+      }
+      .rail {
+        width: 4.7vw;
+        height: 1px;
+        background: #a5b1a7;
+        position: relative;
+      }
+      .rail:after,
+      .rail:before {
+        content: "";
+        position: absolute;
+        top: -0.2vw;
+        width: 0.4vw;
+        height: 0.4vw;
+        border-radius: 50%;
+        background: #69816e;
+      }
+      .rail:after {
+        right: 0;
+      }
+      .times small,
+      .price small {
+        display: block;
+        color: #69766a;
+        font-size: 1.12vw;
+      }
+      .price {
+        text-align: right;
+        font-size: 1.55vw;
+      }
+      .train {
+        display: inline-block;
+        padding: 0.12vw 0.4vw;
+        margin-right: 0.45vw;
+        border: 1px solid #b1c2b1;
+        border-radius: 0.27vw;
+        color: #425743;
+        font-size: 0.95vw;
+        font-weight: 650;
+      }
+      .selection {
+        border-radius: 0.7vw;
+        overflow: hidden;
+      }
+      .photo {
+        height: 10.4vw;
+        background: url("alpen.webp") center 53% / cover;
+      }
+      .detail {
+        padding: 1.35vw 1.6vw;
+      }
+      .detail small {
+        font-size: 1.12vw;
+        color: #5d7061;
+      }
+      .detail h2 {
+        font-size: 2.17vw;
+        letter-spacing: -0.08vw;
+        margin: 0.25vw 0 0.7vw;
+        font-weight: 600;
+      }
+      .detail p {
+        font-size: 1.3vw;
+        margin: 0.4vw 0;
+        color: #526357;
+      }
+      .action {
+        margin-top: 1.25vw;
+        background: #29533c;
+        color: white;
+        border-radius: 0.4vw;
+        text-align: center;
+        padding: 0.8vw;
+        font-size: 1.35vw;
+        font-weight: 550;
+      }
+      .later {
+        display: none;
+      }
+      .review .results {
+        display: none;
+      }
+      .review .later {
+        display: block;
+      }
+      .detail-row {
+        background: #fff;
+        border: 1px solid #d7ded6;
+        border-top: none;
+        padding: 1.65vw;
+        display: flex;
+        justify-content: space-between;
+        font-size: 1.6vw;
+      }
+      .detail-row b {
+        font-weight: 550;
+      }
+      .pointer {
+        position: absolute;
+        width: 2.1vw;
+        left: 54%;
+        top: 61%;
+        filter: drop-shadow(0 1px 2px #0005);
+        animation: move 14s ease-in-out infinite;
+      }
+      @keyframes move {
+        0%,
+        100% {
+          translate: 0 0;
+        }
+        50% {
+          translate: -2vw 2vw;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pointer {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="chrome"><i></i><i></i><i></i><span>fernweg.example / fahrplan</span></div>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round">
+          <path d="m2 25 12-21 7 12 4-7 9 16H2Z" />
+          <path d="m8 15 6 2 4-5" /></svg
+        >Fernweg
+      </div>
+      <div class="nav"><b>Fahrplan</b><span>Meine Reisen</span><span>Hilfe</span></div>
+    </header>
+    <main>
+      <div class="crumb">Fahrplan &nbsp; / &nbsp; <span id="current">Verbindungssuche</span></div>
+      <h1>Zürich HB → Interlaken Ost</h1>
+      <div class="sub">
+        12. Juni &nbsp;·&nbsp; Hinfahrt &nbsp;·&nbsp; 1 Erwachsene Person &nbsp;·&nbsp; 2. Klasse
+      </div>
+      <div class="layout">
+        <div class="results">
+          <div class="datebar">Verbindungen <span>Abfahrt ab 08:00 Uhr</span></div>
+          <div class="trip">
+            <div class="times">
+              <div class="route"><strong>08:02</strong><i class="rail"></i><strong>09:58</strong></div>
+              <small><b class="train">IC</b>1 h 56 min &nbsp;·&nbsp; 1 Umstieg in Bern</small>
+            </div>
+            <div class="price"><small>ab CHF</small>45.00</div>
+          </div>
+          <div class="trip selected">
+            <div class="times">
+              <div class="route"><strong>09:02</strong><i class="rail"></i><strong>10:58</strong></div>
+              <small><b class="train">IC</b>1 h 56 min &nbsp;·&nbsp; 1 Umstieg in Bern</small>
+            </div>
+            <div class="price"><small>ab CHF</small>39.00</div>
+          </div>
+          <div class="trip">
+            <div class="times">
+              <div class="route"><strong>10:02</strong><i class="rail"></i><strong>11:58</strong></div>
+              <small><b class="train">IC</b>1 h 56 min &nbsp;·&nbsp; 1 Umstieg in Bern</small>
+            </div>
+            <div class="price"><small>ab CHF</small>45.00</div>
+          </div>
+        </div>
+        <div class="later">
+          <div class="datebar" id="detail-title">Fahrtdetails</div>
+          <div class="detail-row"><span>Abfahrt</span><b>09:02 · Zürich HB</b></div>
+          <div class="detail-row"><span>Umstieg</span><b>Bern</b></div>
+          <div class="detail-row"><span>Ankunft</span><b>10:58 · Interlaken Ost</b></div>
+          <div class="detail-row"><span>Preis</span><b>CHF 39.00</b></div>
+        </div>
+        <aside class="selection">
+          <div class="photo"></div>
+          <div class="detail">
+            <small>Dein Reiseziel</small>
+            <h2>Interlaken</h2>
+            <p>Berner Oberland, Schweiz</p>
+            <p id="selected">Ausgewählt: 09:02 – 10:58</p>
+            <div class="action" id="action">Verbindung ansehen →</div>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <svg class="pointer" viewBox="0 0 22 28" aria-hidden="true">
+      <path d="m3 2 16 16-8-1-4 8z" fill="#222" stroke="#fff" stroke-width="2" />
+    </svg>
+    <script>
+      const step = new URLSearchParams(location.search).get("step");
+      if (step === "1" || step === "2") {
+        document.body.classList.add("review");
+        document.querySelector("#current").textContent = step === "1" ? "Fahrtdetails" : "Meine Reisen";
+        document.querySelector("#detail-title").textContent =
+          step === "1" ? "Fahrtdetails" : "Reiseübersicht";
+        document.querySelector("#action").textContent = step === "1" ? "Reise merken" : "✓ Reise gemerkt";
+      }
+    </script>
+  </body>
+</html>

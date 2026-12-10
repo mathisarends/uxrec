@@ -9,10 +9,14 @@ crash stays readable up to its last second.
 from __future__ import annotations
 
 import asyncio
+import base64
+import math
 import os
 import re
 import subprocess
 import sys
+import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,6 +150,7 @@ def capture_command(
     region: Region | None = None,
     video_height: int = 1080,
     max_duration_s: int = 4 * 60 * 60,
+    monitor: bool = False,
     platform: str = sys.platform,
     environ: Mapping[str, str] = os.environ,
 ) -> list[str]:
@@ -215,9 +220,20 @@ def capture_command(
     ]  # fmt: skip
     if mic:
         encoding += ["-c:a", "aac", "-b:a", "128k"]
+        if monitor:
+            # Meter the samples being encoded, including digital silence.
+            encoding += [
+                "-af",
+                (
+                    "asetnsamples=n=8192:p=0,astats=metadata=1:reset=1:"
+                    "measure_perchannel=none:measure_overall=Peak_level,"
+                    r"ametadata=print:key=lavfi.astats.Overall.Peak_level:file='pipe\:2':direct=1"
+                ),
+            ]
 
-    return [
-        ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostats", "-progress", "pipe:1", "-y",
+    command = [
+        ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostats",
+        "-progress", "pipe:2" if monitor else "pipe:1", "-y",
         *inputs,
         *maps,
         *encoding,
@@ -226,17 +242,29 @@ def capture_command(
         "-f", "matroska", "-cluster_time_limit", "1000", "-flush_packets", "1",
         str(output),
     ]  # fmt: skip
+    if monitor:
+        command += [
+            "-map", "0:v:0", "-an", "-vf", "fps=1,scale='min(iw,960)':-2:flags=fast_bilinear",
+            "-c:v", "mjpeg", "-threads", "1", "-q:v", "5", "-t", str(max_duration_s),
+            "-f", "mpjpeg", "pipe:1",
+        ]  # fmt: skip
+    return command
 
 
 class Capture:
     """A running ffmpeg capture."""
 
-    def __init__(self, command: list[str], log_path: Path) -> None:
+    def __init__(self, command: list[str], log_path: Path, *, monitor: bool = False) -> None:
         self._command = command
         self._log_path = log_path
         self._process: asyncio.subprocess.Process | None = None
         self._progress: asyncio.Task[None] | None = None
         self._recording = asyncio.Event()
+        self._monitor = monitor
+        self._preview_task: asyncio.Task[None] | None = None
+        self.preview: dict[str, object] | None = None
+        self.audio_levels: deque[float] = deque(maxlen=40)
+        self.audio_at: float | None = None
         self.frames = 0
 
     @property
@@ -251,7 +279,7 @@ class Capture:
                 *self._command,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=log,
+                stderr=asyncio.subprocess.PIPE if self._monitor else log,
                 creationflags=_NO_WINDOW,
             )
         except FileNotFoundError as error:
@@ -259,15 +287,42 @@ class Capture:
         finally:
             log.close()
         self._progress = asyncio.create_task(self._read_progress(), name="uxrec-capture")
+        if self._monitor:
+            self._preview_task = asyncio.create_task(self._read_preview())
+
+    async def _read_preview(self) -> None:
+        assert self._process is not None and self._process.stdout is not None
+        stream = self._process.stdout
+        while line := await stream.readline():
+            if line.lower().startswith(b"content-length:"):
+                length = int(line.partition(b":")[2])
+                await stream.readline()  # blank line before the JPEG
+                try:
+                    frame = await stream.readexactly(length)
+                except asyncio.IncompleteReadError:
+                    return
+                self.preview = {"at": time.time(), "jpeg": base64.b64encode(frame).decode("ascii")}
 
     async def _read_progress(self) -> None:
-        assert self._process is not None and self._process.stdout is not None
-        async for line in self._process.stdout:
-            key, _, value = line.decode("ascii", "replace").strip().partition("=")
-            if key == "frame" and value.isdigit():
-                self.frames = int(value)
-                if self.frames > 0:
-                    self._recording.set()
+        assert self._process is not None
+        stream = self._process.stderr if self._monitor else self._process.stdout
+        assert stream is not None
+        with self._log_path.open("ab") as log:
+            async for line in stream:
+                key, _, value = line.decode("ascii", "replace").strip().partition("=")
+                if key == "frame" and value.isdigit():
+                    self.frames = int(value)
+                    if self.frames > 0:
+                        self._recording.set()
+                elif key == "lavfi.astats.Overall.Peak_level":
+                    peak = float(value)
+                    self.audio_levels.append(
+                        round(max(-90.0, peak), 1) if math.isfinite(peak) else -90.0
+                    )
+                    self.audio_at = time.time()
+                elif self._monitor and not re.match(rb"(?:\w+=|frame:\d+)", line):
+                    log.write(line)
+                    log.flush()
 
     async def wait_until_recording(self, timeout_s: float = 20.0) -> None:
         """Return once the first frames are written; fail if ffmpeg gives up first."""
@@ -309,6 +364,8 @@ class Capture:
             await process.wait()
         if self._progress is not None:
             await asyncio.gather(self._progress, return_exceptions=True)
+        if self._preview_task is not None:
+            await asyncio.gather(self._preview_task, return_exceptions=True)
 
     def _log_tail(self, lines: int = 5) -> str:
         try:

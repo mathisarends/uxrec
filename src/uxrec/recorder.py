@@ -192,8 +192,9 @@ class Recorder:
                 region=region,
                 video_height=config.video_height,
                 max_duration_s=config.max_duration_s,
+                monitor=True,
             )
-            capture = Capture(command, self.paths.capture_log)
+            capture = Capture(command, self.paths.capture_log, monitor=True)
             clock = SessionClock.start()
             await capture.start()
             try:

@@ -24,8 +24,7 @@ Goals:
 Non-goals:
 
 - Anything the participant sees. The participant's display shows only the session's Chrome.
-- Live view or streaming of the participant's screen (a non-goal of uxrec v1).
-- Replay, timeline, annotation or analysis. That is scrubline's job.
+- Annotation and in-depth analysis are handled by scrubline.
 - Accounts, multiple users, access from outside the lab network.
 
 ## Presenter layout
@@ -62,6 +61,10 @@ Both displays belong to one machine: one pointer, one keyboard focus. A moderato
 
 ### 2. Recording
 
+The interviewer has a one-frame-per-second preview of the captured display and
+a peak meter from the recorded microphone. Stale telemetry, a quiet input and
+a capture that stops advancing are distinguishable.
+
 Laid out like a presenter view: large elements, readable at a glance from beside the participant.
 
 - **Header.** Elapsed time in large type, current task and the next one, session id and pseudonym in small type.
@@ -74,7 +77,7 @@ Laid out like a presenter view: large elements, readable at a glance from beside
 ### 3. Sessions
 
 - **List.** Session id, pseudonym, study, date, duration, status (recording, recorded, processed, failed, partial), sync offset, retention left. Expired sessions are highlighted.
-- **Detail.** Fields from `session.json`, counts (events, screenshots, network requests, steps), transcript present or not, a strip of the first screenshots. Enough to judge whether the recording is usable; no video player and no timeline.
+- **Detail.** The player opens the session video. Timestamped steps or browser events allow seeking. Screenshots support review when video is unavailable. The library can include a mounted SeaweedFS archive.
 - **Actions.** Process or re-process (with language and transcript options), open in scrubline, show folder, delete (confirmed by typing the session id), delete all expired.
 
 ## Moderator data
@@ -110,7 +113,6 @@ sessions/<session-id>/
 
 - Handing focus back after a console click: CDP `Page.bringToFront` on the session tab, or an OS call on the Chrome window? Windows restricts which process may take the foreground.
 - Global hotkeys: which keys are safe to take on a machine where the participant works in arbitrary web apps?
-- Microphone level: a short test recording in Prepare only, or live from the capture process during the session (e.g. ffmpeg audio statistics)?
 - Tasks in the shared step schema: does each step get a `task` field, or does post-processing split `steps.jsonl` per task? The schema is shared with agent runs and scrubline.
 - Does the console only read `uxrec.toml`, or also edit studies and tasks?
 - Frontend stack: plain HTML and JavaScript, or a small framework built at release time?

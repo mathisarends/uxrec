@@ -221,6 +221,10 @@ async def _heartbeat(sessions_dir: Path, recorder: Recorder, session_id: str) ->
             "session": session_id,
             "t": recorder.clock.now() if recorder.clock else None,
             "frames": recorder.capture.frames if recorder.capture else None,
+            "at": time.time(),
+            "preview": recorder.capture.preview if recorder.capture else None,
+            "audio_levels": list(recorder.capture.audio_levels) if recorder.capture else [],
+            "audio_at": recorder.capture.audio_at if recorder.capture else None,
             "counts": recorder.browser.counts if recorder.browser else {},
         }
         try:

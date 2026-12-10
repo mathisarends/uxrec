@@ -234,6 +234,7 @@ def session_summary(paths: SessionPaths) -> dict[str, Any] | None:
         "id": paths.id,
         "pseudonym": meta.get("pseudonym"),
         "study": meta.get("study"),
+        "scenario": meta.get("scenario"),
         "started_at": meta.get("started_at"),
         "duration_ms": meta.get("duration_ms"),
         "status": session_status(paths, meta),
@@ -320,6 +321,7 @@ class LiveSession:
         self._size_samples: deque[tuple[float, int]] = deque(maxlen=6)
         self._frame_samples: deque[tuple[float, int]] = deque(maxlen=6)
         self._last_growth = time.monotonic()
+        self._last_frame = self._last_growth
 
     @staticmethod
     def _rate(samples: deque[tuple[float, int]]) -> float | None:
@@ -350,6 +352,8 @@ class LiveSession:
         self._size_samples.append((now, size))
         frames = (live or {}).get("frames")
         if frames is not None:
+            if not self._frame_samples or frames != self._frame_samples[-1][1]:
+                self._last_frame = now
             self._frame_samples.append((now, frames))
 
         self._events.read()
@@ -382,6 +386,10 @@ class LiveSession:
             issues.append(("error", "The screen capture has exited"))
         if config.get("capture") and capture_alive and stalled_s > 5:
             issues.append(("error", f"recording.mkv has not grown for {stalled_s:.0f} s"))
+        elif capture_alive and frames is not None and now - self._last_frame > 5:
+            issues.append(("error", "Seit mehr als 5 Sekunden keine neuen Videoframes"))
+        if meta.get("status") == "recording" and elapsed_ms - ((live or {}).get("t") or 0) > 5000:
+            issues.append(("error", "Kein aktuelles Signal vom Recorder"))
         if free < 2 * GB:
             issues.append(("error", f"Only {free / GB:.1f} GB disk left"))
         if (
@@ -401,6 +409,8 @@ class LiveSession:
             "study": meta.get("study"),
             "tasks": meta.get("tasks") or [],
             "started_at": meta.get("started_at"),
+            "scenario": meta.get("scenario"),
+            "preview": (live or {}).get("preview"),
             "start_host": urlsplit(start_url).netloc or start_url,
             "elapsed_ms": elapsed_ms,
             "recorder_alive": recorder_alive,
@@ -414,6 +424,8 @@ class LiveSession:
                 "grabber": (meta.get("capture") or {}).get("grabber"),
                 "mic": (meta.get("capture") or {}).get("mic"),
                 "audio": (meta.get("capture") or {}).get("audio"),
+                "audio_at": (live or {}).get("audio_at"),
+                "audio_levels": (live or {}).get("audio_levels") or [],
             },
             "browser": {
                 "events": counts.get("events", len(self._events.records)),
